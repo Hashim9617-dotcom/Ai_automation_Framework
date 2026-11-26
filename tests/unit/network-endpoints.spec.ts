@@ -6,8 +6,12 @@ import {
   UNKNOWN_MODULE,
   apiCallsCsv,
   boundEndpoints,
+  classifyOrigin,
   formatStatusMix,
   isIdLike,
+  originLabel,
+  originOfRecord,
+  parseApiOrigins,
   summariseEndpoints,
   templatePath,
   type EndpointRequestInput,
@@ -115,6 +119,121 @@ test.describe('path templating @unit', () => {
     expect(templatePath('/api/tax?token=supersecret')).toBe('/api/tax');
     expect(templatePath('/api/tax#section-2')).toBe('/api/tax');
     expect(templatePath('/api/tax?a=1#b')).toBe('/api/tax');
+  });
+});
+
+test.describe('origin classification @unit', () => {
+  const PAGE = 'https://pages.example.test';
+  const API = ['https://api.example.test', 'https://files.example.test'];
+
+  test('N19: a DECLARED API host is "api", not "third-party"', () => {
+    // wrong: the rule this replaces — `origin === pageOrigin`, two categories. On
+    // Ecom that answered NO for the application's own backend, because its
+    // /config.json declares AUTH_API_URL and ADMIN_API_URL on a different host
+    // from the pages. Everything downstream then treated the application's own API
+    // as somebody else's service, including the read-only guards, which skip a
+    // request that is not sameOrigin.
+    expect(classifyOrigin(`${PAGE}/admin/domains/Tax`, PAGE, API)).toBe('app');
+    expect(classifyOrigin(`${API[0]}/admin/api/Lov/Get`, PAGE, API)).toBe('api');
+    expect(classifyOrigin(`${API[1]}/api/Dashboard`, PAGE, API)).toBe('api');
+    // §W — the silent case. A rule that answered 'api' for everything would pass
+    // the three above and make the suite a monitor for Google's font service.
+    expect(classifyOrigin('https://fonts.googleapis.com/css2', PAGE, API)).toBe('third-party');
+    expect(classifyOrigin('https://evil.example.test/x', PAGE, API)).toBe('third-party');
+  });
+
+  test('N20: with NO declared origins the behaviour is exactly what it was', () => {
+    // wrong: a change that quietly reclassifies traffic for every application that
+    // has declared nothing. An empty list must mean "the page origin only", which
+    // is the rule that existed before any of this — otherwise DMS's next run would
+    // start failing on origins nobody had looked at.
+    expect(classifyOrigin(`${PAGE}/x`, PAGE, [])).toBe('app');
+    expect(classifyOrigin(`${API[0]}/x`, PAGE, [])).toBe('third-party');
+  });
+
+  test('N21: a malformed origin entry is REFUSED by name, never skipped', () => {
+    // wrong: dropping it. That is fail-open in the worst place — the guards would
+    // silently not cover an origin somebody believes they declared, and the run
+    // would be green about it forever (§AC).
+    expect(parseApiOrigins(undefined)).toEqual([]);
+    expect(parseApiOrigins('')).toEqual([]);
+    expect(parseApiOrigins('  ,  ')).toEqual([]);
+    expect(parseApiOrigins(`${API[0]}, ${API[1]}`)).toEqual(API);
+    // A path on the value is dropped, because that is the shape a human copies out
+    // of an application's own config and it cannot affect the comparison.
+    expect(parseApiOrigins(`${API[0]}/admin/api`)).toEqual([API[0]]);
+    // The same host twice is one origin, not two.
+    expect(parseApiOrigins(`${API[0]},${API[0]}/auth/api`)).toEqual([API[0]]);
+    expect(() => parseApiOrigins('api.example.test')).toThrow(/is not a URL/);
+    expect(() => parseApiOrigins(`${API[0]},nonsense`)).toThrow(/"nonsense"/);
+  });
+
+  test('N22: an unparseable URL is third-party, which is the fail-CLOSED answer', () => {
+    // wrong: treating it as the application. The guards act on app and api, so an
+    // unidentifiable URL classified as the application would fail a run over
+    // something nobody can look up. Ambiguity resolves away from the verdict (§AC).
+    expect(classifyOrigin('not a url', PAGE, API)).toBe('third-party');
+    expect(classifyOrigin('', PAGE, API)).toBe('third-party');
+  });
+
+  test('N23: the API origin is labelled for a reader, and the label names the app', () => {
+    // wrong: "third-party" on the application's own API, which is what the mail
+    // said for every one of 218 calls to /template/api. The two lead to opposite
+    // conclusions about whose problem a 500 is.
+    expect(originLabel('api', 'ecom')).toBe('ecom API');
+    expect(originLabel('app', 'ecom')).toBe('ecom');
+    expect(originLabel('third-party', 'ecom')).toBe('third-party');
+    // And the label is BUILT from the name rather than spelled in shared code: a
+    // literal "Ecom" in packages/shared is the knowledge this layer must not have,
+    // and the next application would inherit it.
+    expect(originLabel('api', 'northwind')).toBe('northwind API');
+  });
+
+  test('N24: a record with no origin degrades honestly, never to "api"', () => {
+    // wrong: defaulting an absent `origin` to 'api', or to 'third-party' outright.
+    // Every record archived before an application declared anything knew only two
+    // categories, so it can answer `app` or `third-party` and NOTHING ELSE —
+    // inventing the middle one would put traffic in a bucket nobody classified.
+    expect(originOfRecord({ sameOrigin: true })).toBe('app');
+    expect(originOfRecord({ sameOrigin: false })).toBe('third-party');
+    // A recorded value wins over the fallback, and a nonsense one does not.
+    expect(originOfRecord({ origin: 'api', sameOrigin: true })).toBe('api');
+    expect(originOfRecord({ origin: 'banana', sameOrigin: false })).toBe('third-party');
+  });
+
+  test('N25: API rows are kept APART from page rows and from third-party ones', () => {
+    // wrong: keying a row on method and path only. `/api/health` can exist on all
+    // three origins, and merging them attributes a third party's 503 to the
+    // application. The fixture is the discriminating one: identical method and
+    // identical path, three origins.
+    const rows = summariseEndpoints([
+      {
+        module: 'Tax',
+        requests: [
+          { method: 'GET', path: '/api/health', status: 200, sameOrigin: true, origin: 'app' },
+          { method: 'GET', path: '/api/health', status: 500, sameOrigin: true, origin: 'api' },
+          {
+            method: 'GET',
+            path: '/api/health',
+            status: 503,
+            sameOrigin: false,
+            origin: 'third-party',
+          },
+        ],
+      },
+    ]);
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => [row.origin, Object.keys(row.byStatus)[0]])).toEqual([
+      // Both failures first, app origin before the API one before third-party.
+      ['api', '500'],
+      ['third-party', '503'],
+      ['app', '200'],
+    ]);
+    // And the CSV names each one for a reader.
+    const csv = apiCallsCsv(rows, 'ecom');
+    expect(csv).toContain(',ecom API,');
+    expect(csv).toContain(',third-party,');
+    expect(csv).toContain(',ecom,');
   });
 });
 
@@ -287,7 +406,7 @@ test.describe('the API calls CSV @unit', () => {
       module: `Module ${String(index).padStart(2, '0')}`,
       requests: [request({ path: '/static/app.js' })],
     }));
-    const csv = apiCallsCsv(summariseEndpoints(perTest));
+    const csv = apiCallsCsv(summariseEndpoints(perTest), 'ecom');
     const lines = csv.trimEnd().split('\n');
     expect(lines[0]).toBe(API_CALLS_CSV_HEADER.join(','));
     expect(lines).toHaveLength(2);
@@ -311,6 +430,7 @@ test.describe('the API calls CSV @unit', () => {
           request({ path: '/api/tax/4821' }),
         ]),
       ),
+      'ecom',
     );
     expect(csv).not.toContain('SECRET-QUERY-VALUE');
     expect(csv).not.toContain('SECRET9PATH9TOKEN');
@@ -326,7 +446,10 @@ test.describe('the API calls CSV @unit', () => {
     // wrong: joining with commas and hoping. A module name with a comma in it
     // shifts every later column by one, and the file still parses — so the damage is
     // a table whose Modules column holds a duration, silently.
-    const csv = apiCallsCsv(summariseEndpoints(from([request()], 'Tax, Duties and "Levies"')));
+    const csv = apiCallsCsv(
+      summariseEndpoints(from([request()], 'Tax, Duties and "Levies"')),
+      'ecom',
+    );
     expect(csv).toContain('"Tax, Duties and ""Levies"""');
   });
 

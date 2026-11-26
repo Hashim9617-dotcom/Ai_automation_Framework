@@ -1,12 +1,14 @@
 import { test as base, expect, requireUser, type EnvironmentConfig } from '@aitp/execution-engine';
-import { rootLogger } from '@aitp/shared';
+import { parseApiOrigins, rootLogger } from '@aitp/shared';
 import type { BrowserContext, Page } from '@playwright/test';
 import {
   assertNetworkClean,
   attachNetworkRecord,
   recordNetwork,
+  type NetworkGuardMode,
   type NetworkRecord,
 } from './network';
+import { loadKnownFindings, type KnownFinding } from './known-findings';
 import { readableName } from './components/names';
 
 /**
@@ -193,6 +195,14 @@ export interface EcomSession {
 export interface EcomWorkerFixtures {
   /** One sign-in per worker, held in memory. */
   ecomSession: EcomSession;
+  /**
+   * Application defects already recorded, so a run is not red over one.
+   *
+   * Worker-scoped because the file is constant for a run, and loaded through the
+   * fixture rather than imported at module level so a broken file fails a test
+   * with its own message instead of exploding during collection.
+   */
+  knownFindings: KnownFinding[];
 }
 
 export interface EcomFixtures {
@@ -202,8 +212,17 @@ export interface EcomFixtures {
   ecomConsoleErrors: string[];
   /** Re-signs in if the page is STILL on the login route after the bounded wait. */
   ensureSignedIn: (page: Page) => Promise<boolean>;
-  /** The resolved application origin, for the network guard. */
+  /** The resolved application PAGE origin, for the network guard. */
   appOrigin: string;
+  /**
+   * The origins the application declares as its own backend, from config.
+   *
+   * Resolved from `env` and PASSED IN to the recorder (§AJ), so nothing in
+   * `network.ts` reads ambient state and a test can supply its own.
+   */
+  apiOrigins: string[];
+  /** Whether the guards fail a test or merely record what they would have failed. */
+  networkGuardMode: NetworkGuardMode;
   /**
    * A context with NO saved state and NO seeding — for sign-in, sign-out and
    * expiry tests, whose claims a re-seeding init script would make vacuous.
@@ -435,8 +454,39 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
     await use(new URL(env.baseUrl).origin);
   },
 
-  network: async ({ context, appOrigin }, use) => {
-    await use(recordNetwork(context, appOrigin));
+  apiOrigins: async ({ env }, use) => {
+    await use(parseApiOrigins(env.apiOrigins));
+  },
+
+  /**
+   * ENFORCE unless the run explicitly asked otherwise.
+   *
+   * Read HERE, at the edge, and passed down — `network.ts` reads no environment
+   * (§AJ). Anything other than the exact word `report` is `enforce`, so a typo,
+   * an empty value or a leftover `AITP_NETWORK_GUARDS=0` all fail closed rather
+   * than quietly disarming the guards (§AC).
+   */
+  // Playwright reads a fixture's DESTRUCTURING to work out what it depends on, so
+  // `{}` is how one declares "nothing" — the lint rule is right about ordinary
+  // code and wrong about this signature.
+  // eslint-disable-next-line no-empty-pattern
+  networkGuardMode: async ({}, use) => {
+    await use(process.env.AITP_NETWORK_GUARDS === 'report' ? 'report' : 'enforce');
+  },
+
+  knownFindings: [
+    // `workerEnv`, not `env`: both resolve the same configuration, and only this
+    // one is visible from a worker-scoped fixture.
+    async ({ workerEnv }, use) => {
+      await use(loadKnownFindings(workerEnv.application));
+    },
+    // WORKER-scoped: the file does not change during a run, and reading it 66 times
+    // would make a broken one fail 66 times with the same sentence.
+    { scope: 'worker' },
+  ],
+
+  network: async ({ context, appOrigin, apiOrigins, knownFindings }, use) => {
+    await use(recordNetwork(context, appOrigin, apiOrigins, knownFindings));
   },
 
   ecomConsoleErrors: async ({ context }, use) => {
@@ -500,12 +550,26 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
    * assertions fail, because a failing test needs its evidence most.
    */
   ecomGuards: [
-    async ({ network, ecomConsoleErrors }, use, testInfo) => {
+    async ({ network, ecomConsoleErrors, networkGuardMode, apiOrigins }, use, testInfo) => {
       await use(undefined);
+      /**
+       * WHAT THE GUARDS COVERED, on every test, whatever happened.
+       *
+       * Stated rather than implied, because the two facts a reader needs to judge
+       * "write attempts: 0" are which origins were watched and whether a finding
+       * would have failed anything. Neither is recoverable afterwards from a green
+       * result, and a report-only run looks exactly like a clean enforced one.
+       */
+      testInfo.annotations.push({
+        type: 'network-guard',
+        description:
+          `${networkGuardMode} over the page origin plus ${apiOrigins.length} declared ` +
+          `API origin(s)${apiOrigins.length === 0 ? ' — the page origin ONLY' : ''}`,
+      });
       // Only when the test body itself passed: a test that already failed has its
       // own reason, and a second error about console noise would bury it.
       if (testInfo.status === 'passed') {
-        await assertNetworkClean(network, testInfo, ecomConsoleErrors);
+        await assertNetworkClean(network, testInfo, ecomConsoleErrors, networkGuardMode);
       } else {
         // THE SAME writer the passing path uses. This was a second `attach` with
         // its own name spelling and its own body-versus-file decision — and it is

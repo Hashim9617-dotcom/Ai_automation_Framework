@@ -30,6 +30,15 @@ export interface EndpointRequestInput {
   status?: unknown;
   sameOrigin?: unknown;
   durationMs?: unknown;
+  /**
+   * Which of the three origins this was, when the recorder classified it.
+   *
+   * ABSENT on every record written before an application declared its API
+   * origins, and absent is NOT 'third-party': such a record genuinely only knew
+   * two categories, so it degrades to `app` or `third-party` from `sameOrigin`
+   * rather than being assigned a category it never had.
+   */
+  origin?: unknown;
 }
 
 /** One test's records, with the module the reporter resolved for it. */
@@ -119,7 +128,120 @@ interface Valid {
   path: string;
   status: number;
   sameOrigin: boolean;
+  origin: RequestOrigin;
   durationMs: number;
+}
+
+/**
+ * The three origins a request can have, and why two was not enough.
+ *
+ * `sameOrigin` asked "is this the page's own host", which on Ecom answered NO for
+ * the application's real backend: `/config.json` declares `api.aitalkx.com` and
+ * the page is served from `synergystore.aitalkx.com`. Everything downstream then
+ * treated the application's own API as somebody else's service — including the
+ * read-only guards, which skip a request that is not `sameOrigin`.
+ *
+ *  - `app`         the origin the pages are served from
+ *  - `api`         an origin the application DECLARES as its own backend
+ *  - `third-party` everything else: fonts, analytics, another product's service
+ *
+ * `sameOrigin` survives as `origin !== 'third-party'`, which is the question the
+ * guards and the app/third-party split were always trying to ask.
+ */
+export type RequestOrigin = 'app' | 'api' | 'third-party';
+
+const ORIGINS = new Set<RequestOrigin>(['app', 'api', 'third-party']);
+
+/**
+ * The declared API origins, from one comma-separated configuration value.
+ *
+ * Normalised to ORIGINS — scheme, host and port — because that is what a request
+ * can be compared against. A trailing path is dropped rather than refused: the
+ * value a human copies out of an application's own config is a base URL like
+ * `https://api.example.test/admin/api`, and refusing it over a suffix that
+ * cannot affect the comparison would be pedantry with a cost.
+ *
+ * A malformed entry THROWS and names itself. The alternative — dropping it — is
+ * fail-open in the worst place: the guards would silently not cover an origin
+ * somebody believed they had declared, and the run would be green (§AC).
+ */
+export function parseApiOrigins(raw: string | undefined): string[] {
+  if (raw === undefined) return [];
+  const out: string[] = [];
+  for (const piece of raw.split(',')) {
+    const value = piece.trim();
+    if (value === '') continue;
+    let origin: string;
+    try {
+      origin = new URL(value).origin;
+    } catch {
+      throw new Error(
+        `apiOrigins: "${value}" is not a URL. Each entry is an absolute origin such as ` +
+          'https://api.example.test, comma-separated. It is refused rather than skipped ' +
+          'because a skipped entry means the network guards quietly do not cover an origin ' +
+          'you believe they do.',
+      );
+    }
+    if (origin === 'null') {
+      throw new Error(`apiOrigins: "${value}" has no origin — it needs a scheme and a host.`);
+    }
+    if (!out.includes(origin)) out.push(origin);
+  }
+  return out;
+}
+
+/**
+ * Which of the three a URL belongs to.
+ *
+ * The page origin wins over the API list when a value appears in both, because
+ * an application serving its own API from the page host is one origin and the
+ * narrower label is the one a reader can act on.
+ *
+ * A URL that cannot be parsed is `third-party`, which is the fail-closed answer
+ * here: the guards act on `app` and `api`, so an unparseable URL being treated
+ * as the application would make the suite fail on something it cannot identify.
+ */
+export function classifyOrigin(
+  url: string,
+  pageOrigin: string,
+  apiOrigins: ReadonlyArray<string>,
+): RequestOrigin {
+  let origin: string;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return 'third-party';
+  }
+  if (origin === pageOrigin) return 'app';
+  return apiOrigins.includes(origin) ? 'api' : 'third-party';
+}
+
+/**
+ * What a reader is shown for an origin.
+ *
+ * The APPLICATION'S NAME is passed in, never spelled here: a label reading "Ecom"
+ * inside `packages/shared` is the knowledge this layer must not carry, and the
+ * next application would inherit it.
+ */
+export function originLabel(origin: RequestOrigin, application: string): string {
+  if (origin === 'api') return `${application} API`;
+  if (origin === 'app') return application;
+  return 'third-party';
+}
+
+/**
+ * The origin a record carries, or the best that can be said without one.
+ *
+ * Three states, not two: a record WITH `origin` is used as classified; a record
+ * without one is from before any API origin was declared, so it can only be
+ * `app` or `third-party` and saying otherwise would invent a classification that
+ * was never made.
+ */
+export function originOfRecord(entry: { origin?: unknown; sameOrigin: boolean }): RequestOrigin {
+  if (typeof entry.origin === 'string' && ORIGINS.has(entry.origin as RequestOrigin)) {
+    return entry.origin as RequestOrigin;
+  }
+  return entry.sameOrigin ? 'app' : 'third-party';
 }
 
 /**
@@ -141,7 +263,14 @@ function validate(entry: EndpointRequestInput): Valid | null {
     typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0
       ? durationMs
       : 0;
-  return { method, path, status, sameOrigin, durationMs: duration };
+  return {
+    method,
+    path,
+    status,
+    sameOrigin,
+    origin: originOfRecord({ origin: entry.origin, sameOrigin }),
+    durationMs: duration,
+  };
 }
 
 /** `200×40, 304×12` — ascending by code, so the healthy majority reads first. */
@@ -189,6 +318,7 @@ export function summariseEndpoints(perTest: ReadonlyArray<EndpointTestInput>): E
   interface Acc {
     method: string;
     api: string;
+    origin: RequestOrigin;
     sameOrigin: boolean;
     calls: number;
     byStatus: Record<string, number>;
@@ -204,15 +334,17 @@ export function summariseEndpoints(perTest: ReadonlyArray<EndpointTestInput>): E
       if (!request) continue;
       const api = templatePath(request.path);
       // Keyed on method, templated path AND origin. Origin is in the key because a
-      // path can legitimately exist on both — `/api/health` on the app and on a
-      // third-party probe — and merging them would attribute somebody else's
-      // failure to the application under test.
-      const key = `${request.method} ${api} ${request.sameOrigin ? 'app' : '3p'}`;
+      // path can legitimately exist on more than one — `/api/health` on the app,
+      // on its API host and on a third-party probe — and merging them would
+      // attribute somebody else's failure to the application under test. All
+      // THREE origins are distinguished, not just same/other.
+      const key = `${request.method} ${api} ${request.origin}`;
       let row = rows.get(key);
       if (!row) {
         row = {
           method: request.method,
           api,
+          origin: request.origin,
           sameOrigin: request.sameOrigin,
           calls: 0,
           byStatus: {},
@@ -235,6 +367,7 @@ export function summariseEndpoints(perTest: ReadonlyArray<EndpointTestInput>): E
       return {
         method: row.method,
         api: row.api,
+        origin: row.origin,
         sameOrigin: row.sameOrigin,
         calls: row.calls,
         byStatus: row.byStatus,
@@ -296,14 +429,14 @@ const csvCell = (value: string): string =>
  * nowhere. That is a real mistake to make, so the row count is asserted against
  * `moduleCount` by the unit test rather than left to the caller's memory.
  */
-export function apiCallsCsv(all: ReadonlyArray<EndpointRow>): string {
+export function apiCallsCsv(all: ReadonlyArray<EndpointRow>, application: string): string {
   const lines = [API_CALLS_CSV_HEADER.join(',')];
   for (const row of all) {
     lines.push(
       [
         csvCell(row.method),
         csvCell(row.api),
-        csvCell(row.sameOrigin ? 'app' : 'third-party'),
+        csvCell(originLabel(row.origin, application)),
         String(row.calls),
         csvCell(formatStatusMix(row.byStatus)),
         String(row.maxDurationMs),

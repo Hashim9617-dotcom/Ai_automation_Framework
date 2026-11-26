@@ -3,6 +3,7 @@ import {
   formatStatusCounts,
   formatStatusMix,
   hasErrorStatus,
+  originLabel,
   type EndpointRow,
   type Run,
   type TestResult,
@@ -86,6 +87,39 @@ export function testCaseIdFrom(title: string): string | null {
  * says so instead of repeating the test's own name as its module, which would read
  * as information.
  */
+/**
+ * The annotation a spec uses to name the module a test belongs to.
+ *
+ * Exported from here and imported by the spec that writes it, for the reason
+ * `NETWORK_ATTACHMENT` is: the writer and the reader cannot then disagree about
+ * the spelling, and a rename cannot leave the reader silently finding nothing
+ * and falling back forever (§AE).
+ */
+export const MODULE_ANNOTATION = 'module';
+
+/**
+ * THE MODULE A TEST BELONGS TO: what the spec SAID, then what the title implies.
+ *
+ * `moduleFrom` reads the innermost `describe`, which on a suite organised by
+ * OPERATION rather than by entity gives the same two or three answers for every
+ * test in the run — `Ecom list pages load`, `Ecom create forms open and close`.
+ * Correct, and useless as a Modules column: every endpoint in the API table named
+ * the same two suites, and "By module" had six rows for twenty-nine modules.
+ *
+ * A spec generated from a manifest already knows the real answer, so it says so.
+ * The title stays as the FALLBACK rather than being replaced, because it is the
+ * only thing available for a hand-written spec that annotates nothing — and
+ * because a reader can tell `(no module)` from a wrong module, but not from a
+ * blank column.
+ */
+export function moduleOf(result: Pick<TestResult, 'title' | 'annotations'>): string | null {
+  const declared = result.annotations?.find(
+    (annotation) => annotation.type === MODULE_ANNOTATION,
+  )?.description;
+  if (typeof declared === 'string' && declared.trim() !== '') return declared.trim();
+  return moduleFrom(result.title);
+}
+
 export function moduleFrom(title: string): string | null {
   /**
    * THE SUITE, not the project and not the spec file.
@@ -271,7 +305,7 @@ export function moduleRows(run: Run): ModuleRow[] {
     byTest.set(result.id, {
       // The LAST attempt seen decides, because `run.results` is in attempt order.
       outcome: result.outcome,
-      module: moduleFrom(result.title) ?? '(no module)',
+      module: moduleOf(result) ?? '(no module)',
       durationMs: (existing?.durationMs ?? 0) + result.durationMs,
     });
   }
@@ -359,6 +393,37 @@ export function reLoginCount(run: Run): number {
       total + (result.annotations ?? []).filter((note) => note.type === 're-login').length,
     0,
   );
+}
+
+/**
+ * KNOWN FINDINGS THIS RUN MET, by id, totalled across every test.
+ *
+ * A known finding is an application defect somebody has already decided not to
+ * fail a run over. The decision is only defensible while the defect stays
+ * VISIBLE, so it is counted here and printed in the mail — an allowlist is the
+ * same mechanism with this function missing.
+ *
+ * Read from annotations rather than from a field, for the reason the drift
+ * counts are not: the annotation is written per test by the suite that met the
+ * finding, and a run-level field would be a second place the same fact lives.
+ */
+export function knownFindingCounts(run: Run): Array<{ id: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const result of run.results) {
+    for (const note of result.annotations ?? []) {
+      if (note.type !== 'known-finding' || typeof note.description !== 'string') continue;
+      // `ECOM-F001×51, ECOM-F002×2` — the shape the suite writes.
+      for (const piece of note.description.split(',')) {
+        const [id, raw] = piece.trim().split('×');
+        const n = Number(raw);
+        if (!id || !Number.isFinite(n)) continue;
+        counts.set(id, (counts.get(id) ?? 0) + n);
+      }
+    }
+  }
+  return [...counts.entries()]
+    .map(([id, count]) => ({ id, count }))
+    .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 }
 
 export interface ReportEmailInput {
@@ -500,7 +565,7 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
     .map((result: TestResult) => {
       const style = statusStyle(result.outcome);
       const caseId = caseIdOf(result.title);
-      const module = moduleFrom(result.title);
+      const module = moduleOf(result);
       const headline = errorHeadline(result.error?.message);
       const rca = result.error?.rca;
       const detail =
@@ -607,7 +672,7 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
           const rca = row.error?.rca;
           return `<tr>
         <td style="${CELL};white-space:nowrap;font-family:Consolas,Courier New,monospace">${escapeHtml(caseIdOf(row.result.title) ?? '—')}</td>
-        <td style="${CELL};white-space:nowrap">${escapeHtml(moduleFrom(row.result.title) ?? '—')}</td>
+        <td style="${CELL};white-space:nowrap">${escapeHtml(moduleOf(row.result) ?? '—')}</td>
         <td style="${CELL}">
           ${
             row.recovered
@@ -693,9 +758,13 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
           (row) => `<tr>
         <td style="${CELL};font-family:Consolas,Courier New,monospace">${escapeHtml(row.method)}</td>
         <td style="${CELL};font-family:Consolas,Courier New,monospace">${escapeHtml(row.api)}${
-          row.sameOrigin
+          // The page origin is unlabelled — it is the default a reader assumes.
+          // The other two are both named, because "this is the application's own
+          // API on a different host" and "this is somebody else's service" lead
+          // to opposite conclusions about whose problem a 500 is.
+          row.origin === 'app'
             ? ''
-            : ' <span style="color:#5b6370;font-family:inherit">(third party)</span>'
+            : ` <span style="color:#5b6370;font-family:inherit">(${escapeHtml(originLabel(row.origin, input.application))})</span>`
         }</td>
         <td style="${CELL};text-align:right">${row.calls}</td>
         <td style="${CELL}${hasErrorStatus(row) ? ';color:#a21b1b;font-weight:700' : ''}">${escapeHtml(formatStatusMix(row.byStatus))}</td>
@@ -716,12 +785,20 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
 
   // ---- (f) the safety line ----
   const reLogins = reLoginCount(run);
+  const knownFindings = knownFindingCounts(run);
   const safetyBlock = `<tr><td style="padding:16px 24px 0">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="#f6f8fa" style="border:1px solid #e3e5e8">
       <tr><td style="${FONT};font-size:13px;color:#1f2328;padding:10px 14px">
         <strong>Write attempts to the application: ${net ? net.appWriteAttempts : 'not recorded'}</strong>
         ${net && net.appWriteAttempts === 0 ? ' — this run was read-only.' : ''}
         <br />Sign-ins during the run (session recovery): ${reLogins}
+        ${
+          knownFindings.length > 0
+            ? `<br />Known application findings, not failed on: ${escapeHtml(
+                knownFindings.map((entry) => `${entry.id} ×${entry.count}`).join(', '),
+              )} <span style="color:#5b6370">— recorded in config/apps/${escapeHtml(input.application)}/known-findings.json</span>`
+            : ''
+        }
         ${
           input.includeScreenshots === false
             ? '<br />Screenshots not included for this application.'
@@ -936,7 +1013,7 @@ export function renderReportEmailText(input: ReportEmailInput): string {
     out.push(`FAILURES (${failures.length})`);
     for (const row of failures.slice(0, MAX_LISTED_FAILURES)) {
       out.push(
-        `- ${caseIdOf(row.result.title) ?? '—'} [${moduleFrom(row.result.title) ?? '—'}]` +
+        `- ${caseIdOf(row.result.title) ?? '—'} [${moduleOf(row.result) ?? '—'}]` +
           `${row.recovered ? ' (FLAKY — a retry passed)' : ''} ` +
           `${errorHeadline(row.error?.message) ?? '(no error message recorded)'}`,
       );
@@ -988,7 +1065,8 @@ export function renderReportEmailText(input: ReportEmailInput): string {
     const shown = endpoints.rows.slice(0, MAX_LISTED_ENDPOINTS);
     for (const row of shown) {
       out.push(
-        `  ${row.method} ${row.api}${row.sameOrigin ? '' : ' (third party)'} — ` +
+        `  ${row.method} ${row.api}` +
+          `${row.origin === 'app' ? '' : ` (${originLabel(row.origin, input.application)})`} — ` +
           `${row.calls} call(s), ${formatStatusMix(row.byStatus)}` +
           `${row.modules.length > 0 ? ` [${modulesCell(row)}]` : ''}`,
       );
@@ -1009,6 +1087,14 @@ export function renderReportEmailText(input: ReportEmailInput): string {
       `${net && net.appWriteAttempts === 0 ? ' — this run was read-only.' : ''}`,
   );
   out.push(`Sign-ins during the run (session recovery): ${reLoginCount(run)}`);
+  const known = knownFindingCounts(run);
+  if (known.length > 0) {
+    out.push(
+      `Known application findings, not failed on: ` +
+        `${known.map((entry) => `${entry.id} x${entry.count}`).join(', ')}` +
+        ` — recorded in config/apps/${input.application}/known-findings.json`,
+    );
+  }
   if (input.includeScreenshots === false) {
     out.push('Screenshots not included for this application.');
   }

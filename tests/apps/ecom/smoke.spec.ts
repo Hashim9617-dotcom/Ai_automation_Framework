@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { classifyColumns, countBuckets, describeCounts, findRepoRoot } from '@aitp/shared';
-import { SHEET_DRIFT_CSV } from '@aitp/reporting-engine';
+import { MODULE_ANNOTATION, SHEET_DRIFT_CSV } from '@aitp/reporting-engine';
 import { test, expect, signedInPage } from './fixtures';
 import { ModulePage } from './components';
 import { summariseStatuses } from './network';
@@ -65,6 +65,11 @@ test.describe('Ecom list pages load @ecom @smoke @readonly', () => {
       // silent redirect to /login is this application's failure mode, not an
       // exception. So the first thing asserted after navigating is that we are
       // still signed in, and a re-login is annotated rather than hidden.
+      // THE MODULE, from the manifest this test was generated from — not from the
+      // describe title, which names the OPERATION and so gives the same answer for
+      // every test in the suite. Reported in the mail, summary.md and api-calls.csv.
+      testInfo.annotations.push({ type: MODULE_ANNOTATION, description: entry.module });
+
       const module = new ModulePage(page, entry.entity);
       await module.open();
       const reLogged = await ensureSignedIn(page);
@@ -146,6 +151,8 @@ test.describe('Ecom create forms open and close @ecom @smoke @readonly', () => {
       // open, and `Drawer.click` throws on anything submit-shaped. What this adds
       // is the POSITIVE half — the form really opened, really had fields, and was
       // really dismissed, so the refusals above are not passing vacuously.
+      testInfo.annotations.push({ type: MODULE_ANNOTATION, description: entry.module });
+
       const module = new ModulePage(page, entry.entity);
       await module.open();
       const reLogged = await ensureSignedIn(page);

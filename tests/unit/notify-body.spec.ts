@@ -629,6 +629,37 @@ test.describe('the report email body @unit', () => {
     expect(previousRunRecord(onlyDir, current)).toBeNull();
   });
 
+  test('B22: known findings are REPORTED in the mail, which is what makes them not an allowlist', () => {
+    // wrong: suppressing the failure and saying nothing. A known finding is a real
+    // application defect somebody decided not to fail a run over, and that decision
+    // is only defensible while the defect stays visible — an allowlist is this same
+    // mechanism with the reporting left out. The counts are totalled across tests,
+    // because `ECOM-F001` on 51 tests is one defect and 51 is the useful number.
+    const hit = (id: string, count: number) =>
+      resultOf({
+        id: `t${id}${count}`,
+        title: `Tax › TAX-00${count} list loads`,
+        annotations: [{ type: 'known-finding', description: `${id}×${count}` }],
+      });
+    const run = runOf([hit('ECOM-F001', 4), hit('ECOM-F001', 2), hit('ECOM-F002', 1)]);
+
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('Known application findings, not failed on:');
+    expect(html).toContain(`ECOM-F001 ×6`);
+    expect(html).toContain(`ECOM-F002 ×1`);
+    expect(html).toContain('config/apps/ecom/known-findings.json');
+
+    const text = renderReportEmailText(inputOf(run));
+    expect(text).toContain('ECOM-F001 x6');
+
+    // And a run that met NONE says nothing, so the line is a fact about this run
+    // rather than furniture — without this the section would be equally present
+    // over an application with no declared findings at all.
+    const clean = runOf([resultOf({ id: 'a', title: 'Tax › TAX-001 list loads' })]);
+    expect(renderReportEmailHtml(inputOf(clean))).not.toContain('Known application findings');
+    expect(renderReportEmailText(inputOf(clean))).not.toContain('Known application findings');
+  });
+
   test('B21: a run record carries the drift TOTALS, so two green runs are comparable', () => {
     // wrong: a record with outcomes only — which is what it was, and why a real
     // question went unanswerable. Two full runs two days apart reported `match 119`

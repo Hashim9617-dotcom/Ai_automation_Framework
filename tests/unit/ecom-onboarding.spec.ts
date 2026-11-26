@@ -156,11 +156,18 @@ test.describe('the Ecom application is declared, and its gaps are nameable @unit
     const parsed = JSON.parse(raw) as {
       application: string;
       baseUrl: string;
+      apiOrigins: string;
       users: Record<string, { username: string; password: string }>;
       features: Record<string, boolean>;
     };
     expect(parsed.application).toBe('ecom');
     expect(parsed.baseUrl).toBe('${ECOM_BASE_URL}');
+    // The API origins are a customer's infrastructure exactly as `baseUrl` is, so
+    // they are a placeholder for the same reason — a literal host list here would
+    // be committed customer infrastructure, AND a target that no variable could
+    // redirect. The default is empty, which is what the platform assumed before
+    // anybody declared anything: every host but the page's own is third-party.
+    expect(parsed.apiOrigins).toBe('${ECOM_API_ORIGINS:-}');
     expect(parsed.users.admin?.username).toBe('${ECOM_USER}');
     expect(parsed.users.admin?.password).toBe('${ECOM_PASSWORD}');
     // Read-only by decision: `pnpm heal --app ecom` refuses by name while this is

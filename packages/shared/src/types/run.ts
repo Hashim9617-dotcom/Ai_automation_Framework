@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { RequestOrigin } from './network-endpoints';
 import type {
   AccessibilityTreeSnapshot,
   DomSnapshot,
@@ -233,7 +234,16 @@ export interface EndpointRow {
   method: string;
   /** The path with the query dropped and id-like segments replaced by `:id`. */
   api: string;
-  /** True for the application's own origin; false for anybody else's. */
+  /**
+   * The page origin, an origin the application declares as its API, or anybody
+   * else's. Three, because the second was being counted as the third.
+   */
+  origin: RequestOrigin;
+  /**
+   * `origin !== 'third-party'`. Kept because it is the question the guards and
+   * the app/third-party split were always asking, and because every archived
+   * `run.json` has it.
+   */
   sameOrigin: boolean;
   calls: number;
   /** Count per status code, e.g. `{ "200": 40, "304": 12 }`. */

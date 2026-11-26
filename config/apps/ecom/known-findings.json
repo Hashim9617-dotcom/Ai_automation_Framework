@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "//": "APPLICATION DEFECTS THIS SUITE KNOWS ABOUT. Each entry stops a run going red over a fault somebody has already seen and decided about — and, unlike an allowlist, each one has an id, a reason, a date and an owner, and every run REPORTS the ones it matched. A finding that goes quiet is a finding nobody acts on; a finding that fails 51 of 66 tests is a suite nobody reads. This file is the third option.",
+  "//scope": "An entry may excuse a 4xx or a 5xx. It may NEVER excuse a non-GET request: a write into a shared development environment is not something that gets to be 'known', and `judgeRequest` refuses to apply an entry to one. That rule is asserted in tests/unit/ecom-component-rules.spec.ts rather than left to this comment.",
+  "//matching": "`match` is compared field by field against a recorded request, with the path EXACT and the query already gone. Exact rather than a pattern on purpose: a regex out of a configuration file is both hard to review and easy to widen by accident, and widening this file is precisely what must not happen quietly.",
+  "findings": [
+    {
+      "id": "ECOM-F001",
+      "title": "Storefront cart API returns 403 for the admin account",
+      "match": { "method": "GET", "path": "/api/web/cart", "status": 403 },
+      "why": "Every admin page calls the storefront cart endpoint, which the admin account has no rights to, so it answers 403 — 51 of 66 tests on 27 modules, measured 2026-11-26. It is a real observation about the application and it is not a fault of the page under test: nothing on an admin screen depends on the response. Recorded rather than allowlisted because the call should not be made at all from an admin context, and that is a change somebody has to make.",
+      "recordedOn": "2026-11-26",
+      "owner": "Ecom application team"
+    }
+  ]
+}

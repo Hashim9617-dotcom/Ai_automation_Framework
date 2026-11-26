@@ -1,5 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { NETWORK_ATTACHMENT } from '@aitp/reporting-engine';
+import { classifyOrigin, type RequestOrigin } from '@aitp/shared';
+import { matchKnownFinding, type KnownFinding } from './known-findings';
 import type { BrowserContext, Request, Response, TestInfo } from '@playwright/test';
 
 /**
@@ -32,12 +34,16 @@ export interface RecordedRequest {
   path: string;
   status: number;
   durationMs: number;
-  /** True when this is a request to the application's own origin. */
+  /** The page origin, a DECLARED API origin, or anybody else's. */
+  origin: RequestOrigin;
+  /** `origin !== 'third-party'` — what the guards below have always meant. */
   sameOrigin: boolean;
 }
 
 export interface NetworkRecord {
   requests: RecordedRequest[];
+  /** Requests that matched a declared known finding, with the id they matched. */
+  knownFindings: Array<{ id: string; request: RecordedRequest }>;
   /** Count by status code, for the per-run summary. */
   byStatus: Record<string, number>;
   /** Non-GET requests to the app that were NOT allowlisted. Any entry fails a test. */
@@ -62,7 +68,20 @@ export interface NetworkRecord {
  */
 export const ALLOWED_NON_GET = [
   {
-    test: (path: string) => /\/api\/auth\/(login|callback|session|token)\b/i.test(path),
+    /**
+     * BOTH ORDERINGS, because the first one was written from imagination.
+     *
+     * `/api/auth/login` was a guess at the shape, and it never matched: Ecom's
+     * real sign-in is `POST https://api.aitalkx.com/auth/api/Auth/login`, which
+     * puts `auth` BEFORE `api`. It went unnoticed for as long as the guard
+     * skipped that origin entirely — the rule was never reached, so its being
+     * wrong cost nothing and showed nothing. Declaring the API origin is what
+     * made it matter, which is the §V shape: the moment safety moves to B, the
+     * part of A nobody exercised becomes load-bearing.
+     */
+    test: (path: string) =>
+      /\/api\/auth\/(login|callback|session|token)\b/i.test(path) ||
+      /\/auth\/api\/auth\/(login|callback|session|token)\b/i.test(path),
     why: 'the sign-in itself — it mints a session, and every page needs one',
   },
   {
@@ -140,14 +159,6 @@ const pathOf = (url: string): string => {
   }
 };
 
-const originOf = (url: string): string | null => {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * Starts recording, and returns the record the test will assert on.
  *
@@ -158,9 +169,80 @@ const originOf = (url: string): string | null => {
  * behaviour, and failing on them would make the suite a monitor for somebody
  * else's CDN.
  */
-export function recordNetwork(context: BrowserContext, appOrigin: string): NetworkRecord {
+/** What the three guards make of one recorded request. */
+export interface RequestVerdict {
+  writeAttempt: boolean;
+  serverError: boolean;
+  clientError: boolean;
+  /** The declared defect this request is already known to be, if any. */
+  knownFinding: KnownFinding | null;
+}
+
+/**
+ * THE JUDGEMENT, as a pure function over one request.
+ *
+ * Extracted from the `context.on('response')` handler it used to live inside,
+ * and the reason is the one CLAUDE.md calls the nastier species: a guard that
+ * sits where no test can reach it. Inside the handler the only way to try a POST
+ * to the application's API was to have a browser make one against a live system
+ * — so the rules were correct, ran on every call, and would have read as working
+ * forever. Out here a test hands it the failing case directly.
+ *
+ * The origin gate is FIRST and it is the whole point of this batch: a request to
+ * anybody else's service is not this application's behaviour, and failing on one
+ * would make the suite a monitor for somebody's CDN. What changed is which
+ * requests get past that gate — `sameOrigin` now means "the page origin or a
+ * DECLARED API origin" rather than "the page origin".
+ */
+export function judgeRequest(
+  entry: RecordedRequest,
+  known: ReadonlyArray<KnownFinding> = [],
+): RequestVerdict {
+  const none: RequestVerdict = {
+    writeAttempt: false,
+    serverError: false,
+    clientError: false,
+    knownFinding: null,
+  };
+  if (!entry.sameOrigin) return none;
+
+  const isRead = entry.method === 'GET' || entry.method === 'HEAD' || entry.method === 'OPTIONS';
+  const writeAttempt = !isRead && !ALLOWED_NON_GET.some((rule) => rule.test(entry.path));
+  const serverError = entry.status >= 500;
+  const clientError =
+    entry.status >= 400 && entry.status < 500 && !ALLOWED_4XX.some((rule) => rule.test(entry));
+
+  /**
+   * A KNOWN FINDING MAY EXCUSE A STATUS. IT MAY NEVER EXCUSE A WRITE.
+   *
+   * The whole point of this suite is that it does not write into an environment
+   * QA, BA and developers share, and a configuration file that could turn a POST
+   * into a thing somebody had already signed off is a hole with a review process
+   * in front of it — which is the kind that gets used at five o'clock. A status
+   * code is an observation; a write is an action, and no file gets to pre-approve
+   * one. So the known-finding lookup happens only when there is no write attempt,
+   * and `writeAttempt` is returned unchanged either way.
+   */
+  const knownFinding =
+    !writeAttempt && (serverError || clientError) ? matchKnownFinding(entry, known) : null;
+
+  return {
+    writeAttempt,
+    serverError: serverError && knownFinding === null,
+    clientError: clientError && knownFinding === null,
+    knownFinding,
+  };
+}
+
+export function recordNetwork(
+  context: BrowserContext,
+  pageOrigin: string,
+  apiOrigins: ReadonlyArray<string> = [],
+  known: ReadonlyArray<KnownFinding> = [],
+): NetworkRecord {
   const record: NetworkRecord = {
     requests: [],
+    knownFindings: [],
     byStatus: {},
     writeAttempts: [],
     serverErrors: [],
@@ -174,24 +256,37 @@ export function recordNetwork(context: BrowserContext, appOrigin: string): Netwo
     const request = response.request();
     const url = request.url();
     const path = pathOf(url);
+    /**
+     * THREE ORIGINS, and the middle one is why this changed.
+     *
+     * `sameOrigin: originOf(url) === appOrigin` answered "is this the page's own
+     * host", and on Ecom that is NO for the application's real backend — its own
+     * `/config.json` declares `AUTH_API_URL` and `ADMIN_API_URL` on a different
+     * host. Every guard below starts with `if (!entry.sameOrigin) return;`, so
+     * the read-only guarantee, the 5xx check and the 4xx check did not cover the
+     * API at all, while the report said "Write attempts to the application: 0".
+     *
+     * `sameOrigin` is now `origin !== 'third-party'`, which is the question those
+     * guards were always asking.
+     */
+    const origin = classifyOrigin(url, pageOrigin, apiOrigins);
     const entry: RecordedRequest = {
       method: request.method(),
       path,
       status: response.status(),
       durationMs: Date.now() - (started.get(request) ?? Date.now()),
-      sameOrigin: originOf(url) === appOrigin,
+      origin,
+      sameOrigin: origin !== 'third-party',
     };
     record.requests.push(entry);
     record.byStatus[String(entry.status)] = (record.byStatus[String(entry.status)] ?? 0) + 1;
 
-    if (!entry.sameOrigin) return;
-
-    if (entry.method !== 'GET' && entry.method !== 'HEAD' && entry.method !== 'OPTIONS') {
-      if (!ALLOWED_NON_GET.some((rule) => rule.test(path))) record.writeAttempts.push(entry);
-    }
-    if (entry.status >= 500) record.serverErrors.push(entry);
-    else if (entry.status >= 400 && !ALLOWED_4XX.some((rule) => rule.test(entry))) {
-      record.clientErrors.push(entry);
+    const verdict = judgeRequest(entry, known);
+    if (verdict.writeAttempt) record.writeAttempts.push(entry);
+    if (verdict.serverError) record.serverErrors.push(entry);
+    if (verdict.clientError) record.clientErrors.push(entry);
+    if (verdict.knownFinding) {
+      record.knownFindings.push({ id: verdict.knownFinding.id, request: entry });
     }
   });
 
@@ -258,10 +353,28 @@ export async function attachNetworkRecord(
  * carries the evidence that explains it. An assertion that threw before attaching
  * would leave the reader with a message and no way to see what preceded it.
  */
+/**
+ * ENFORCE, or merely REPORT.
+ *
+ * `enforce` is the default everywhere and `report` must be asked for, because a
+ * mode that silently stops failing is the one thing worse than no guard. A
+ * report-only run says so in an ANNOTATION on every test, so a green run under
+ * it can never be mistaken for a guarded one by somebody reading the report
+ * afterwards — the mode has to be visible in the artifact, not only in the
+ * command somebody typed an hour ago.
+ *
+ * It exists for one job: declaring a new API origin turns traffic that was
+ * invisible into traffic that is judged, and finding out what that judges BEFORE
+ * it can fail a run is how the decision gets made with evidence instead of a
+ * guess.
+ */
+export type NetworkGuardMode = 'enforce' | 'report';
+
 export async function assertNetworkClean(
   record: NetworkRecord,
   testInfo: TestInfo,
   consoleErrors: string[],
+  mode: NetworkGuardMode = 'enforce',
 ): Promise<void> {
   /**
    * A FILE, not an inline body — and that is the whole point of this call.
@@ -297,6 +410,25 @@ export async function assertNetworkClean(
     });
   }
 
+  /**
+   * KNOWN FINDINGS ARE REPORTED ON EVERY RUN THEY OCCUR IN.
+   *
+   * This annotation is the entire difference between a known finding and an
+   * allowlist entry. An allowlisted status disappears; this one is counted, named
+   * by id, and travels into `run.json` and the mail — so an application defect
+   * somebody decided not to fail on stays something somebody can still see.
+   */
+  if (record.knownFindings.length > 0) {
+    const counts = new Map<string, number>();
+    for (const hit of record.knownFindings) {
+      counts.set(hit.id, (counts.get(hit.id) ?? 0) + 1);
+    }
+    testInfo.annotations.push({
+      type: 'known-finding',
+      description: [...counts.entries()].map(([id, n]) => `${id}×${n}`).join(', '),
+    });
+  }
+
   const problems: string[] = [];
   if (record.writeAttempts.length > 0) {
     problems.push(
@@ -329,5 +461,23 @@ export async function assertNetworkClean(
     );
   }
 
-  if (problems.length > 0) throw new Error(problems.join('\n'));
+  if (problems.length === 0) return;
+
+  if (mode === 'report') {
+    /**
+     * The findings go into the RECORD, not into the verdict.
+     *
+     * Annotated even when there is nothing to report would be wrong in the other
+     * direction — a reader could not tell "report mode, nothing found" from
+     * "enforce mode, nothing found" — so the mode is stated by the fixture on
+     * every test and the findings are stated here only when there are some.
+     */
+    testInfo.annotations.push({
+      type: 'network-guard-would-fail',
+      description: problems.join(' | '),
+    });
+    return;
+  }
+
+  throw new Error(problems.join('\n'));
 }

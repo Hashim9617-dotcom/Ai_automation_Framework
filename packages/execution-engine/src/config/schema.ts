@@ -26,6 +26,22 @@ export const environmentSchema = z.object({
   ),
   baseUrl: z.string().url(),
   apiBaseUrl: z.string().url().optional(),
+  /**
+   * Origins the application DECLARES as its own backend, comma-separated.
+   *
+   * A separate field from `apiBaseUrl` on purpose. `apiBaseUrl` is the base a
+   * test's API request context is built on — one URL, used to MAKE requests.
+   * This is the set used to CLASSIFY requests the browser made, and the two are
+   * different questions with different cardinality. Overloading one identifier
+   * with both is the mistake `openQuestions` already cost this repo weeks.
+   *
+   * Empty by default, and an empty list is the honest default rather than a
+   * cautious one: with no declared API origin, every host but the page's own is
+   * third-party, which is exactly what the platform knew before anybody said
+   * otherwise. It is `parseApiOrigins` that turns the string into origins, and
+   * that refuses a malformed entry by name rather than dropping it.
+   */
+  apiOrigins: z.string().optional(),
   timeouts: z
     .object({
       action: z.number().int().positive().default(15_000),

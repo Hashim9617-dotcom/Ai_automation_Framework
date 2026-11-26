@@ -6,6 +6,8 @@ import {
   type RenderSignals,
 } from '../apps/ecom/components/app-render';
 import { isGlyphOnly, nameContains, namesMatch, readableName } from '../apps/ecom/components/names';
+import { loadKnownFindings, parseKnownFindings } from '../apps/ecom/known-findings';
+import { judgeRequest, type RecordedRequest } from '../apps/ecom/network';
 import {
   DIALOG_ALLOWED,
   mayClickInDialog as mayClickInDialogFromSafety,
@@ -213,6 +215,244 @@ test.describe('ecom write safety: the drawer refuses @unit', () => {
     }
     // And the two entry points are the same function, not two implementations.
     expect(mayClickInDialog).toBe(mayClickInDialogFromSafety);
+  });
+});
+
+/**
+ * THE READ-ONLY GUARD, over the origins it now covers.
+ *
+ * These assertions were impossible until `judgeRequest` was extracted: the rules
+ * lived inside a `context.on('response')` handler, so the only way to try a POST
+ * to the application's API was to have a browser make one against a live system.
+ * The rules were correct, ran on every call, and could not be tested — which is
+ * the species of gap that reads as working forever.
+ */
+test.describe('ecom network guard @unit', () => {
+  const request = (over: Partial<RecordedRequest> = {}): RecordedRequest => ({
+    method: 'GET',
+    path: '/admin/domains/Tax',
+    status: 200,
+    durationMs: 10,
+    origin: 'app',
+    sameOrigin: true,
+    ...over,
+  });
+
+  test('G1: a POST to a DECLARED API origin trips the write guard', () => {
+    // wrong: the behaviour until 2026-11-26. `sameOrigin` meant "the page's own
+    // host", Ecom's API is on another one, and the guard's first line is
+    // `if (!entry.sameOrigin) return` — so a POST to the application's real API
+    // was not merely allowed, it was never looked at, while the report said
+    // "Write attempts to the application: 0". This is the assertion that episode
+    // produced, and the fixture is the exact request the traces found.
+    const verdict = judgeRequest(
+      request({ method: 'POST', path: '/admin/api/AuditLog/Create', origin: 'api' }),
+    );
+    expect(verdict.writeAttempt).toBe(true);
+  });
+
+  test('G2: the same POST to a THIRD-PARTY origin is still not our failure', () => {
+    // wrong: widening the guard to every origin. The suite would then fail on
+    // somebody else's analytics beacon, which is not this application's behaviour
+    // — and that is the §W silent case this rule needs as much as the catch above.
+    // It is also what makes G1 a statement about the DECLARATION rather than about
+    // POSTs in general: same method, same path, different origin, opposite answer.
+    const verdict = judgeRequest(
+      request({
+        method: 'POST',
+        path: '/admin/api/AuditLog/Create',
+        origin: 'third-party',
+        sameOrigin: false,
+      }),
+    );
+    expect(verdict.writeAttempt).toBe(false);
+    expect(verdict.serverError).toBe(false);
+    expect(verdict.clientError).toBe(false);
+  });
+
+  test('G3: the real sign-in path is allowlisted — in BOTH orderings', () => {
+    // wrong: `/api/auth/login` alone, which was written from imagination and never
+    // matched anything. Ecom signs in at `/auth/api/Auth/login` — `auth` BEFORE
+    // `api`. It cost nothing for as long as the guard skipped that origin entirely,
+    // which is §V exactly: the moment safety moves to B, the part of A nobody
+    // exercised becomes load-bearing. Declaring the origin is what made a wrong
+    // rule start failing every run's sign-in.
+    expect(
+      judgeRequest(request({ method: 'POST', path: '/auth/api/Auth/login', origin: 'api' }))
+        .writeAttempt,
+    ).toBe(false);
+    expect(
+      judgeRequest(request({ method: 'POST', path: '/api/auth/login', origin: 'api' }))
+        .writeAttempt,
+    ).toBe(false);
+    // And it is an ALLOWLIST, not a pattern that waves through anything auth-ish:
+    // a business endpoint whose name merely contains the word is still a write.
+    expect(
+      judgeRequest(request({ method: 'POST', path: '/admin/api/AuthorRole/Create', origin: 'api' }))
+        .writeAttempt,
+    ).toBe(true);
+  });
+
+  test('G5: a KNOWN finding excuses the status and is still reported', () => {
+    // wrong: an allowlist entry, which makes the defect vanish from every report
+    // forever. The cart 403 is a real fault — an admin page calling a storefront
+    // endpoint it may not read, on 51 of 66 tests — it is simply not the fault of
+    // the page under test. The point of this mechanism is the second assertion:
+    // the verdict names the id, so the run can report what it declined to fail on.
+    const known = parseKnownFindings(
+      JSON.stringify({
+        schemaVersion: 1,
+        findings: [
+          {
+            id: 'ECOM-F001',
+            title: 'cart 403',
+            match: { method: 'GET', path: '/api/web/cart', status: 403 },
+            why: 'the admin account has no cart',
+            recordedOn: '2026-11-26',
+            owner: 'Ecom team',
+          },
+        ],
+      }),
+      'synthetic',
+    );
+
+    const matched = judgeRequest(
+      request({ status: 403, path: '/api/web/cart', origin: 'api' }),
+      known,
+    );
+    expect(matched.clientError).toBe(false);
+    expect(matched.knownFinding?.id).toBe('ECOM-F001');
+
+    // §W — and it is DISCRIMINATING, not a blanket pardon. The same path with a
+    // different status, and the same status on a different path, are both still
+    // failures: an entry excuses what it declares and nothing else.
+    expect(
+      judgeRequest(request({ status: 500, path: '/api/web/cart', origin: 'api' }), known),
+    ).toMatchObject({ serverError: true, knownFinding: null });
+    expect(
+      judgeRequest(request({ status: 403, path: '/api/web/wishlist', origin: 'api' }), known),
+    ).toMatchObject({ clientError: true, knownFinding: null });
+    // And with NO declared findings the same request fails, so the fixture above
+    // proves the entry did the work rather than the status being tolerated anyway.
+    expect(
+      judgeRequest(request({ status: 403, path: '/api/web/cart', origin: 'api' })).clientError,
+    ).toBe(true);
+  });
+
+  test('G6: a known finding can NEVER excuse a write', () => {
+    // wrong: letting `match` apply to any verdict. A configuration file that can
+    // turn a POST into something pre-approved is a hole with a review process in
+    // front of it, and this suite's entire premise is that it does not write into
+    // an environment QA, BA and developers share. A status code is an observation;
+    // a write is an action, and no file gets to sign one off in advance.
+    const known = parseKnownFindings(
+      JSON.stringify({
+        schemaVersion: 1,
+        findings: [
+          {
+            id: 'ECOM-F999',
+            title: 'an entry that tries to excuse a write',
+            match: { method: 'POST', path: '/admin/api/AuditLog/Create', status: 200 },
+            why: 'it should not be able to',
+            recordedOn: '2026-11-26',
+            owner: 'nobody',
+          },
+        ],
+      }),
+      'synthetic',
+    );
+    const verdict = judgeRequest(
+      request({ method: 'POST', path: '/admin/api/AuditLog/Create', status: 200, origin: 'api' }),
+      known,
+    );
+    expect(verdict.writeAttempt, 'a known finding excused a write').toBe(true);
+    expect(verdict.knownFinding).toBeNull();
+  });
+
+  test('G7: the known-findings file is VALIDATED, and a missing one is not an error', () => {
+    // wrong: casting the parsed JSON and reading fields off it (§AD). The field a
+    // cast lets you forget is the one no test will ever mention — and here a
+    // missing `id` would produce a report saying "undefined x51".
+    expect(() => parseKnownFindings('{ not json', 'f')).toThrow(/not valid JSON/);
+    expect(() => parseKnownFindings('{"schemaVersion":2,"findings":[]}', 'f')).toThrow(
+      /schemaVersion/,
+    );
+    expect(() => parseKnownFindings('{"schemaVersion":1}', 'f')).toThrow(/must be an array/);
+    const entry = {
+      id: 'A',
+      title: 't',
+      match: { method: 'GET', path: '/x', status: 403 },
+      why: 'w',
+      recordedOn: '2026-11-26',
+      owner: 'o',
+    };
+    for (const field of ['id', 'title', 'why', 'recordedOn', 'owner'] as const) {
+      const broken = { ...entry, [field]: '' };
+      expect(
+        () => parseKnownFindings(JSON.stringify({ schemaVersion: 1, findings: [broken] }), 'f'),
+        `a blank ${field} was accepted`,
+      ).toThrow(new RegExp(field));
+    }
+    // A DUPLICATE id would make one report line stand for two different faults.
+    expect(() =>
+      parseKnownFindings(JSON.stringify({ schemaVersion: 1, findings: [entry, entry] }), 'f'),
+    ).toThrow(/used more than once/);
+    // A path with a query can never match, because the recorder drops the query —
+    // so it is refused rather than left as an entry that silently does nothing.
+    expect(() =>
+      parseKnownFindings(
+        JSON.stringify({
+          schemaVersion: 1,
+          findings: [{ ...entry, match: { ...entry.match, path: '/x?a=1' } }],
+        }),
+        'f',
+      ),
+    ).toThrow(/query string/);
+    // And the valid one parses, or every assertion above would also pass over a
+    // parser that rejected everything.
+    expect(
+      parseKnownFindings(JSON.stringify({ schemaVersion: 1, findings: [entry] }), 'f'),
+    ).toEqual([entry]);
+
+    // An application that has declared NOTHING gets an empty list, not a throw —
+    // absent and broken are different states, and only the second is an error.
+    expect(loadKnownFindings('an-application-that-does-not-exist')).toEqual([]);
+  });
+
+  test('G8: the REAL ecom file parses, and declares the finding the run meets', () => {
+    // wrong: testing the parser only on synthetic input (§AK). The file that ships
+    // is the one that matters, and a typo in it would be found by a red smoke run
+    // against a live system rather than here.
+    const findings = loadKnownFindings('ecom');
+    expect(findings.length, 'the ecom known-findings file declares nothing').toBeGreaterThan(0);
+    const cart = findings.find((entry) => entry.id === 'ECOM-F001');
+    expect(cart?.match).toEqual({ method: 'GET', path: '/api/web/cart', status: 403 });
+    // Every entry carries what a reader needs to act on it, which is the whole
+    // difference from an allowlist line.
+    for (const entry of findings) {
+      expect(entry.why.length, `${entry.id} has no reason`).toBeGreaterThan(40);
+      expect(entry.owner.length, `${entry.id} has no owner`).toBeGreaterThan(0);
+      expect(entry.recordedOn, `${entry.id} has no date`).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  test('G4: 5xx and unexpected 4xx on the API origin are now findings', () => {
+    // wrong: the old gate again. A 500 from the application's own backend was
+    // invisible to the run that caused it, so the suite could be green over an
+    // application that was returning server errors on every page.
+    expect(judgeRequest(request({ status: 500, origin: 'api' })).serverError).toBe(true);
+    expect(
+      judgeRequest(request({ status: 404, origin: 'api', path: '/admin/api/Thing' })).clientError,
+    ).toBe(true);
+    // The allowlisted 4xx are still allowed, and a 2xx is still nothing at all —
+    // without these the rule would be "everything on the API origin fails".
+    expect(
+      judgeRequest(request({ status: 401, origin: 'api', path: '/api/auth/session' })).clientError,
+    ).toBe(false);
+    expect(
+      judgeRequest(request({ status: 404, origin: 'api', path: '/static/x.woff2' })).clientError,
+    ).toBe(false);
+    expect(judgeRequest(request({ status: 200, origin: 'api' })).serverError).toBe(false);
   });
 });
 

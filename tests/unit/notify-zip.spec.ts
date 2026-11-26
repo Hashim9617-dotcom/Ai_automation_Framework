@@ -344,6 +344,7 @@ test.describe('the report archive @unit', () => {
             ],
           },
         ]),
+        'ecom',
       );
       writeFileSync(path.join(dir, 'api-calls.csv'), csv, 'utf8');
       writeFileSync(path.join(dir, 'run.json'), '{"marker":"present"}', 'utf8');

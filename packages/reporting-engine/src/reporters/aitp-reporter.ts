@@ -33,7 +33,7 @@ import {
   type TestResult,
 } from '@aitp/shared';
 import { renderRunSummaryHtml } from '../html/summary';
-import { moduleFrom } from '../notify/body';
+import { moduleOf } from '../notify/body';
 import { NOTIFY_CONFIG_VAR } from '../notify/config';
 import { notifyOffBecause, notifyRun, notifyTestFolder, notifyTrigger } from '../notify/drop';
 
@@ -424,7 +424,10 @@ export default class AitpReporter implements Reporter {
           };
           const requests = Array.isArray(parsed.requests) ? parsed.requests : [];
           perTest.push(requests);
-          perTestWithModule.push({ module: moduleFrom(result.title), requests });
+          // `moduleOf`, not `moduleFrom`: the spec names its own module when it
+          // knows it, and on a suite organised by operation the title gives the
+          // same two answers for every test in the run.
+          perTestWithModule.push({ module: moduleOf(result), requests });
         } catch {
           unreadable += 1;
         }
@@ -456,12 +459,16 @@ export default class AitpReporter implements Reporter {
    */
   private writeApiCallsCsv(rows: readonly EndpointRow[]): void {
     const file = path.join(this.outputDir, API_CALLS_CSV);
-    writeFileSync(file, apiCallsCsv(rows), 'utf8');
+    // The application's name, for the Origin column's labels. Passed in rather
+    // than spelled in `packages/shared`, which must not know any application.
+    const application = this.run.target?.application ?? 'the application';
+    writeFileSync(file, apiCallsCsv(rows, application), 'utf8');
     this.log.info('API call table written', {
       file: path.relative(process.cwd(), file),
       endpoints: rows.length,
-      app: rows.filter((row) => row.sameOrigin).length,
-      thirdParty: rows.filter((row) => !row.sameOrigin).length,
+      appPage: rows.filter((row) => row.origin === 'app').length,
+      appApi: rows.filter((row) => row.origin === 'api').length,
+      thirdParty: rows.filter((row) => row.origin === 'third-party').length,
     });
   }
 
