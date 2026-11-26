@@ -426,6 +426,28 @@ export function knownFindingCounts(run: Run): Array<{ id: string; count: number 
     .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 }
 
+/**
+ * WHAT THE GUARDS ACTUALLY COVERED, as the suite recorded it.
+ *
+ * "Write attempts to the application: 0" means two very different things
+ * depending on whether the application declared its API origins, and nothing in
+ * the mail used to say which. On Ecom the difference is 1,046 requests: the same
+ * zero, over the application's real backend or over nothing but its page host.
+ *
+ * Same rule as a run stating its own target: a safety number printed without the
+ * scope it was measured under is a number somebody will quote.
+ */
+export function guardScopeOf(run: Run): string | null {
+  for (const result of run.results) {
+    for (const note of result.annotations ?? []) {
+      if (note.type === 'network-guard' && typeof note.description === 'string') {
+        return note.description;
+      }
+    }
+  }
+  return null;
+}
+
 export interface ReportEmailInput {
   run: Run;
   /** The application slug. Passed in from the resolved target, never inferred here. */
@@ -786,11 +808,17 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
   // ---- (f) the safety line ----
   const reLogins = reLoginCount(run);
   const knownFindings = knownFindingCounts(run);
+  const guardScope = guardScopeOf(run);
   const safetyBlock = `<tr><td style="padding:16px 24px 0">
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="#f6f8fa" style="border:1px solid #e3e5e8">
       <tr><td style="${FONT};font-size:13px;color:#1f2328;padding:10px 14px">
         <strong>Write attempts to the application: ${net ? net.appWriteAttempts : 'not recorded'}</strong>
         ${net && net.appWriteAttempts === 0 ? ' — this run was read-only.' : ''}
+        ${
+          guardScope
+            ? `<br /><span style="color:#5b6370">Guards: ${escapeHtml(guardScope)}.</span>`
+            : '<br /><span style="color:#5b6370">Guards: not recorded by this run.</span>'
+        }
         <br />Sign-ins during the run (session recovery): ${reLogins}
         ${
           knownFindings.length > 0
@@ -1086,6 +1114,7 @@ export function renderReportEmailText(input: ReportEmailInput): string {
     `Write attempts to the application: ${net ? net.appWriteAttempts : 'not recorded'}` +
       `${net && net.appWriteAttempts === 0 ? ' — this run was read-only.' : ''}`,
   );
+  out.push(`Guards: ${guardScopeOf(run) ?? 'not recorded by this run'}.`);
   out.push(`Sign-ins during the run (session recovery): ${reLoginCount(run)}`);
   const known = knownFindingCounts(run);
   if (known.length > 0) {

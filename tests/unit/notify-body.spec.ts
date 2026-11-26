@@ -660,6 +660,36 @@ test.describe('the report email body @unit', () => {
     expect(renderReportEmailText(inputOf(clean))).not.toContain('Known application findings');
   });
 
+  test('B23: the safety block says what the guards COVERED, not just that nothing was found', () => {
+    // wrong: "Write attempts to the application: 0" with nothing beside it. On Ecom
+    // that same zero means either "over the pages and the application's real API"
+    // or "over nothing but the page host" — a difference of 1,046 requests — and
+    // which one depended on a .env variable the mail never mentioned. A safety
+    // number printed without the scope it was measured under is a number somebody
+    // will quote; same rule as a run stating its own target.
+    const scoped = runOf([
+      resultOf({
+        id: 'a',
+        title: 'Tax › TAX-001 list loads',
+        annotations: [
+          {
+            type: 'network-guard',
+            description: 'enforce over the page origin plus 3 declared API origin(s)',
+          },
+        ],
+      }),
+    ]);
+    expect(renderReportEmailHtml(inputOf(scoped))).toContain('plus 3 declared API origin(s)');
+    expect(renderReportEmailText(inputOf(scoped))).toContain('plus 3 declared API origin(s)');
+
+    // ABSENT is said out loud too, rather than left blank — a run from a producer
+    // that records no guard scope must not read as a run that guarded nothing, nor
+    // as one that guarded everything.
+    const silent = runOf([resultOf({ id: 'a', title: 'Tax › TAX-001 list loads' })]);
+    expect(renderReportEmailHtml(inputOf(silent))).toContain('Guards: not recorded by this run');
+    expect(renderReportEmailText(inputOf(silent))).toContain('Guards: not recorded by this run');
+  });
+
   test('B21: a run record carries the drift TOTALS, so two green runs are comparable', () => {
     // wrong: a record with outcomes only — which is what it was, and why a real
     // question went unanswerable. Two full runs two days apart reported `match 119`
