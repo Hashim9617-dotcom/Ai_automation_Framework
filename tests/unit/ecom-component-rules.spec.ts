@@ -202,6 +202,55 @@ test.describe('ecom write safety: the drawer refuses @unit', () => {
     expect(mayClickOutsideDialog(ICON_ONLY).allowed).toBe(false);
   });
 
+  test('W8: a TAB and a COMBOBOX are permitted by ROLE, and only by role', () => {
+    // wrong: a name allowlist for tabs. Their names are whatever the application
+    // chose — `Basic Info`, `SEO Config`, `Brand Type` — so a textual rule would be
+    // an app-specific list the next application invalidates, and a loose one is the
+    // denylist this whole file exists to avoid. The role is what says the control
+    // cannot submit.
+    expect(mayClickInDialogFromSafety('Basic Info').allowed).toBe(false);
+    expect(mayClickInDialogFromSafety('Basic Info', { tabSemantics: true }).allowed).toBe(true);
+    expect(mayClickInDialogFromSafety('Brand Type', { comboboxSemantics: true }).allowed).toBe(
+      true,
+    );
+    // Evidence ABSENT is not evidence false, and both are refusals — a spec that
+    // forgot to read the role gets the same answer as one whose element had none.
+    expect(mayClickInDialogFromSafety('Basic Info', {}).allowed).toBe(false);
+    expect(mayClickInDialogFromSafety('Basic Info', { tabSemantics: false }).allowed).toBe(false);
+  });
+
+  test('W9: a role does NOT outrank a submit-shaped name', () => {
+    // wrong: treating the role as a guarantee. It is an author's assertion, and the
+    // author is the application under test — an element can carry role="tab" and
+    // still be the control that saves the form. The two mistakes do not cost the
+    // same: refusing a genuine tab loses a panel from a probe, trusting a
+    // mislabelled one writes a record into a shared environment (§AC).
+    for (const name of ['Create', 'Save', 'Submit', 'Confirm Brand']) {
+      expect(
+        mayClickInDialogFromSafety(name, { tabSemantics: true }).allowed,
+        `${name} was permitted because it claimed to be a tab`,
+      ).toBe(false);
+      expect(mayClickInDialogFromSafety(name, { comboboxSemantics: true }).allowed).toBe(false);
+    }
+    // And the refusal SAYS which signals disagreed, so a reader is not left
+    // thinking the role was simply ignored.
+    const verdict = mayClickInDialogFromSafety('Create', { tabSemantics: true });
+    expect(verdict.why).toContain('tab role');
+    expect(verdict.why).toContain('believes the name');
+  });
+
+  test('W10: a glyph-only name is still clickable when the ROLE identifies it', () => {
+    // wrong: keeping the empty-name refusal ahead of the structural check. That
+    // refusal exists because nothing else identifies the control — but a role does
+    // identify it, and in this application an icon-only tab is the normal case.
+    // This is the one place the empty-name rule must NOT apply, and the ordering in
+    // the implementation is what makes it so.
+    expect(mayClickInDialogFromSafety('', { tabSemantics: true }).allowed).toBe(true);
+    // Without the role it is refused exactly as before, which is what keeps the
+    // relaxation narrow rather than a hole.
+    expect(mayClickInDialogFromSafety('').allowed).toBe(false);
+  });
+
   test('W7: the allowlist is the one the component actually consults', () => {
     // wrong: a test that re-declares the permitted set. It would pass over a
     // component consulting a different list — the §AE shape, where two copies of a

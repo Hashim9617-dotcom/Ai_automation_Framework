@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "module": "Brands",
+  "entity": "Brand",
+  "dialogTitle": "Create Brand",
+  "probedAt": "2026-11-30T09:58:46.894Z",
+  "dismissedBy": "cancel",
+  "tabs": [
+    {
+      "name": null,
+      "visited": true,
+      "why": "the dialog has no role=\"tab\" controls"
+    },
+    {
+      "name": "Basic Info",
+      "visited": false,
+      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+    },
+    {
+      "name": "AI Config",
+      "visited": false,
+      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+    }
+  ],
+  "fields": [
+    {
+      "probeId": "p0",
+      "label": "Brand Name*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. Desert Harvest",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p1",
+      "label": "Brand Code*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. DH-001",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p2",
+      "label": "Display Name",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. Desert Harvest Premium",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p3",
+      "label": "Manufacturer",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. Desert Harvest Ltd",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p4",
+      "label": "Official Website",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. https://www.desertharvest.com",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p5",
+      "label": "Brand Description",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "Full description...",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    }
+  ]
+}

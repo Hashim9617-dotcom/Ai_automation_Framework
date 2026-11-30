@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "module": "Units of Measure",
+  "entity": "UnitOfMeasure",
+  "dialogTitle": "Create Unit of Measure",
+  "probedAt": "2026-11-30T09:58:54.923Z",
+  "dismissedBy": "cancel",
+  "tabs": [
+    {
+      "name": null,
+      "visited": true,
+      "why": "the dialog has no role=\"tab\" controls"
+    }
+  ],
+  "fields": [
+    {
+      "probeId": "p0",
+      "label": "Code*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. KG",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p1",
+      "label": "Name*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. Kilogram",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p2",
+      "label": "Symbol",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. Kg",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p3",
+      "label": "Display Order",
+      "required": false,
+      "requiredFrom": null,
+      "control": "number",
+      "placeholder": "e.g. 0",
+      "hasDefault": true,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    }
+  ]
+}

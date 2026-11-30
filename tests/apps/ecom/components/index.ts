@@ -166,6 +166,54 @@ export class Drawer extends Component {
     await this.root().first().getByRole('button', { name: accessibleName }).first().click();
   }
 
+  /**
+   * Switches to a TAB inside the dialog, or refuses.
+   *
+   * The permission comes from the element's ROLE, read here and passed to the
+   * guard as evidence — not from its name, and not from a parameter a spec can
+   * set. A control this application renders as a plain button is therefore NOT
+   * clickable by this method however tab-like it looks, which is the fail-closed
+   * half: the probe records "tabs are not structurally identifiable" rather than
+   * clicking something it cannot identify.
+   */
+  async clickTab(accessibleName: string): Promise<void> {
+    const tab = this.root().first().getByRole('tab', { name: accessibleName }).first();
+    if ((await tab.count()) === 0) {
+      throw new Error(
+        `no control with role="tab" named "${accessibleName}" inside this dialog. ` +
+          'A button that merely looks like a tab is refused: its role is what says it ' +
+          'cannot submit, and nothing else does.',
+      );
+    }
+    const verdict = mayClickInDialog(accessibleName, { tabSemantics: true });
+    if (!verdict.allowed) throw new Error(verdict.why);
+    await tab.click();
+  }
+
+  /**
+   * Opens a COMBOBOX inside the dialog so its options can be counted, or refuses.
+   *
+   * Same reasoning as `clickTab`, and the same fail-closed shape. Opening a list
+   * of choices sends nothing by itself — though it may FETCH the choices, which is
+   * exactly what the probe is there to observe.
+   */
+  async openCombobox(locator: Locator): Promise<void> {
+    const role = await locator.getAttribute('role');
+    const hasPopup = await locator.getAttribute('aria-haspopup');
+    const isCombobox = role === 'combobox' || hasPopup === 'listbox';
+    if (!isCombobox) {
+      throw new Error(
+        'refusing to open a control that is not a combobox: it carries neither role="combobox" ' +
+          'nor aria-haspopup="listbox", so nothing says it only opens a list.',
+      );
+    }
+    const verdict = mayClickInDialog(await locator.getAttribute('aria-label'), {
+      comboboxSemantics: true,
+    });
+    if (!verdict.allowed) throw new Error(verdict.why);
+    await locator.click();
+  }
+
   /** Closes by Cancel when there is one, else Close, else Escape. */
   async dismiss(): Promise<'cancel' | 'close' | 'escape'> {
     const dialog = this.root().first();

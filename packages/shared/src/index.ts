@@ -29,6 +29,7 @@ export * from './authored/resolver';
 export * from './authored/resolve-authored';
 export * from './authored/write-risk';
 export * from './authored/module-map';
+export * from './authored/form-spec';
 export * from './authored/automation-sheet';
 export * from './authored/execute';
 export * from './authored/run-identity';

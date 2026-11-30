@@ -282,6 +282,11 @@ const COVERED = [
   // the two that keep the rules from being satisfied by refusing or reordering
   // everything.
   'tests/unit/network-endpoints.spec.ts',
+  // Added 2026-11-30 with ECOM-1b STEP 0b. This rule decides whether a write is
+  // attempted against a shared development environment, so F2 — the unvisited
+  // panel — is the counterfactual that matters: without it a form nobody could
+  // read looks identical to a form with two required text fields.
+  'tests/unit/form-spec.spec.ts',
 ];
 
 /**

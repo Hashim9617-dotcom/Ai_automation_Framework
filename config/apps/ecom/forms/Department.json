@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "module": "Departments",
+  "entity": "Department",
+  "dialogTitle": "Create Department",
+  "probedAt": "2026-11-30T09:58:42.702Z",
+  "dismissedBy": "cancel",
+  "tabs": [
+    {
+      "name": null,
+      "visited": true,
+      "why": "the dialog has no role=\"tab\" controls"
+    },
+    {
+      "name": "Basic Info",
+      "visited": false,
+      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+    },
+    {
+      "name": "SEO Config",
+      "visited": false,
+      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+    },
+    {
+      "name": "AI Config",
+      "visited": false,
+      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+    }
+  ],
+  "fields": [
+    {
+      "probeId": "p0",
+      "label": "Code*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. ELEC",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p1",
+      "label": "Name*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. Electronics",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p2",
+      "label": "Display Name",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. Electronics & Gadgets",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p3",
+      "label": "Display Order",
+      "required": false,
+      "requiredFrom": null,
+      "control": "number",
+      "placeholder": "e.g. 1",
+      "hasDefault": true,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p4",
+      "label": "Image",
+      "required": false,
+      "requiredFrom": null,
+      "control": "file",
+      "placeholder": "",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p5",
+      "label": "Description",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "e.g. All electronic appliances and consumer devices...",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    }
+  ]
+}

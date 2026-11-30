@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "module": "Payment Terms",
+  "entity": "PaymentTerms",
+  "dialogTitle": "Create Payment Terms",
+  "probedAt": "2026-11-30T09:58:59.035Z",
+  "dismissedBy": "cancel",
+  "tabs": [
+    {
+      "name": null,
+      "visited": true,
+      "why": "the dialog has no role=\"tab\" controls"
+    }
+  ],
+  "fields": [
+    {
+      "probeId": "p0",
+      "label": "Payment Term Code*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. NET30",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p1",
+      "label": "Payment Term Name*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "text",
+      "placeholder": "e.g. Net 30 Days",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p2",
+      "label": "Credit Days*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "number",
+      "placeholder": "e.g. 30",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "p3",
+      "label": "Advance Percentage (%)*",
+      "required": true,
+      "requiredFrom": "required-attribute",
+      "control": "number",
+      "placeholder": "e.g. 20",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": null
+    }
+  ]
+}

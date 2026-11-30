@@ -51,6 +51,7 @@
     "kit:release": "node scripts/kit-release.mjs",
     "notify:setup": "tsx scripts/notify-setup.ts",
     "notify:preview": "tsx scripts/notify-preview.ts",
+    "form-drift": "tsx scripts/ecom-form-drift.ts",
     "build:ecom-smoke": "tsx scripts/build-ecom-smoke.ts",
     "db:validate": "pnpm --filter @aitp/api exec prisma validate",
     "db:status": "pnpm --filter @aitp/api exec prisma migrate status",

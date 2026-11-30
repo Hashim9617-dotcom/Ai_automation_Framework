@@ -65,6 +65,32 @@ export interface DialogClickVerdict {
 }
 
 /**
+ * STRUCTURAL evidence about the control, from the DOM rather than from its name.
+ *
+ * The allowlist above is textual, and text is the wrong instrument for two
+ * controls a read-only walk genuinely needs: a TAB and a COMBOBOX. Their names
+ * are whatever the application chose — `Basic Info`, `SEO Config`, `Brand Type` —
+ * so a name rule for them would be an app-specific list that the next application
+ * invalidates, and a loose one would be the denylist this file exists to avoid.
+ *
+ * Their ARIA roles say what they do, and both are defined as controls that CANNOT
+ * submit: a `tab` selects which panel is shown, a `combobox` opens a list of
+ * choices. So the evidence is the role, read off the element by the component, and
+ * a control that does not carry the role is refused exactly as before.
+ *
+ * It is evidence, not an override. There is no `force` here and no boolean a spec
+ * can set to mean "trust me": the component passes what it READ, and if this
+ * application's tabs turn out to be plain buttons then they are not clickable by
+ * this suite and the probe says so instead of guessing.
+ */
+export interface DialogClickEvidence {
+  /** The element carries `role="tab"`. */
+  tabSemantics?: boolean;
+  /** The element carries `role="combobox"` (or opens a listbox). */
+  comboboxSemantics?: boolean;
+}
+
+/**
  * May a control with this accessible name be clicked inside an open dialog?
  *
  * The name is normalised first, because every control in this application may
@@ -73,8 +99,48 @@ export interface DialogClickVerdict {
  * glyph-prefixed one through. That is not hypothetical: the glyph prefix is the
  * normal case here, not the exception.
  */
-export function mayClickInDialog(rawName: string | null | undefined): DialogClickVerdict {
+export function mayClickInDialog(
+  rawName: string | null | undefined,
+  evidence: DialogClickEvidence = {},
+): DialogClickVerdict {
   const name = readableName(rawName);
+
+  /**
+   * The STRUCTURAL permissions come first, and deliberately before the empty-name
+   * refusal: a tab or a combobox whose label is an icon glyph is still a tab or a
+   * combobox, and what it does is settled by its role rather than by whether a
+   * human can read it. That is the opposite of the reasoning below, where an
+   * unreadable name IS the problem because nothing else identifies the control.
+   */
+  const structural = evidence.tabSemantics === true || evidence.comboboxSemantics === true;
+  if (structural) {
+    /**
+     * A ROLE DOES NOT OUTRANK A SUBMIT-SHAPED NAME.
+     *
+     * An element can carry `role="tab"` and still be the thing that saves the
+     * form — a role is an author's assertion, not a guarantee, and the author is
+     * the application under test. Where the two signals disagree the refusal
+     * wins, because the cost of the two mistakes is not symmetric: refusing a
+     * genuine tab loses a panel from a probe, and trusting a mislabelled one
+     * writes a record into an environment other people are using (§AC).
+     */
+    if (SUBMIT_SHAPED.test(name)) {
+      return {
+        allowed: false,
+        why:
+          `refusing to click "${name}" inside a dialog even though it carries a ` +
+          `${evidence.tabSemantics ? 'tab' : 'combobox'} role. The role says it cannot submit ` +
+          'and the name says it does; where those disagree this suite believes the name, ' +
+          'because the two mistakes do not cost the same.',
+      };
+    }
+    return {
+      allowed: true,
+      why: evidence.tabSemantics
+        ? 'a tab selects which panel is shown; it submits nothing'
+        : 'a combobox opens a list of choices; it submits nothing',
+    };
+  }
 
   if (name === '') {
     return {
