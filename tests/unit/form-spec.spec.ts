@@ -119,6 +119,30 @@ test.describe('create-form fillability @unit', () => {
     expect(assessFillability(spec({ fields: [unknown] })).fillable).toBe(false);
   });
 
+  test('F7: a field the APPLICATION demands and the probe never saw blocks it', () => {
+    // wrong: judging on the probe's field list alone, which is what this rule did
+    // until the application disagreed with it. The probe queries input, select,
+    // textarea and the combobox roles; a dropdown built from a button and a
+    // portalled list matches none of them. Three of five forms were called
+    // fillable on that basis and all three were refused by the application —
+    // `UOM Family is required.` — so the clean field list was a fact about the
+    // query, not about the form.
+    const blind = spec({ validationRequired: ['UOM Family'] });
+    const verdict = assessFillability(blind);
+    expect(verdict.fillable).toBe(false);
+    expect(verdict.why).toContain('UOM Family');
+    expect(verdict.why).toContain('never found');
+
+    // §W — the silent case, and it is what keeps this from refusing everything: a
+    // demanded field the probe DID find is not a blind spot, so a form whose
+    // validation names only visible fields stays fillable.
+    expect(assessFillability(spec({ validationRequired: ['Code'] })).fillable).toBe(true);
+    // The trailing asterisk on a probed label is matched past, or every required
+    // field would look unseen.
+    expect(assessFillability(spec({ validationRequired: ['Code*'] })).fillable).toBe(true);
+    expect(assessFillability(spec({ validationRequired: [] })).fillable).toBe(true);
+  });
+
   test('F6: the REAL probed specs parse and are judged — not only synthetic ones', () => {
     // wrong: testing the rule on fixtures alone (§AK). The files that ship are what
     // the write batch acts on, and a probe that wrote a malformed one would be

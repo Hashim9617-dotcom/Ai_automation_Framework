@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { APP_ERROR_RELOAD, appErrorBoundaryMessage, classifyRender } from './app-render';
 import { readableName } from './names';
 import { mayClickInDialog, mayClickOutsideDialog } from './write-safety';
+import type { WriteSession } from '../write-session';
 
 export * from './app-render';
 export * from './names';
@@ -212,6 +213,28 @@ export class Drawer extends Component {
     });
     if (!verdict.allowed) throw new Error(verdict.why);
     await locator.click();
+  }
+
+  /**
+   * SUBMITS THE FORM — the one path through the refusal, and it costs a token.
+   *
+   * `click()` refuses every submit-shaped control and has no override, which is
+   * what has kept this suite out of a shared environment. This method is the
+   * single exception and it is not a parameter: it demands a `WriteSession`,
+   * which only the fixture creates and only after `checkWriteGate` has passed.
+   *
+   * The session is SPENT here, before the click rather than after. A click that
+   * throws on its way out has still submitted the form as far as the application
+   * is concerned, so spending afterwards would let a flaky click buy a second
+   * submit — which is the one thing the budget exists to prevent.
+   */
+  async submitOnce(accessibleName: string, session: WriteSession, entity: string): Promise<void> {
+    const button = this.root().first().getByRole('button', { name: accessibleName }).first();
+    if ((await button.count()) === 0) {
+      throw new Error(`no control named "${accessibleName}" inside this dialog to submit with`);
+    }
+    session.spend(entity, `submit "${accessibleName}"`);
+    await button.click();
   }
 
   /** Closes by Cancel when there is one, else Close, else Escape. */

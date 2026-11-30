@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { findRepoRoot } from '@aitp/shared';
-import { execFileSyncClean } from '../support/spawn-clean';
+import { collectableSpecFiles } from '../support/tracked-files';
 import { stripComments } from '../support/strip-comments';
 
 /**
@@ -43,16 +43,45 @@ const ROOT = findRepoRoot();
 const APPS_DIR = path.join(ROOT, 'tests', 'apps');
 
 /** The one application whose specs may drive a real system today. */
-const WRITE_HOME = 'dms';
+/**
+ * THE APPLICATIONS THAT MAY HOLD A `@write` TAG, and the mechanism gating each.
+ *
+ * `ecom` joined on 2026-11-30 and that is a deliberate act recorded here, which
+ * is the whole point of this file: a second write home is a decision somebody
+ * makes once and a reviewer can see, not something that happens because a
+ * directory grew a spec.
+ *
+ * The two mechanisms are NOT the same and must not be conflated:
+ *
+ *  - **dms** is gated by `ALLOW_WRITES`, which is never set. Three tests stay
+ *    skipped.
+ *  - **ecom** is gated by `checkWriteGate` — the application, the environment,
+ *    the resolved HOST, an explicit variable and an explicit `--grep @write`,
+ *    all of which must hold — plus a one-shot `WriteSession` per module. W4 is
+ *    what holds that this is the only route.
+ */
+const WRITE_HOMES = ['dms', 'ecom'] as const;
 
 /** `@write` as a Playwright tag. Only ever applied under `tests/apps/**`. */
 const WRITE_TAG = /@write\b/;
 
+/**
+ * Every app spec PLAYWRIGHT WOULD COLLECT — not every one git has indexed.
+ *
+ * This read `git ls-files`, which lists TRACKED files only, so a brand-new spec
+ * was invisible to it until somebody committed. Measured 2026-11-30: a new
+ * `tests/apps/ecom/write.spec.ts` carrying two `@write` tags was added and this
+ * whole file stayed green, because the scan could not see it. That is the exact
+ * failure this repo already paid for once — a guard reporting clean over a set
+ * that did not contain its subject (§AA) — and it is worse here, because the
+ * property being guarded is which application may be written to.
+ *
+ * Playwright collects from DISK, so the scan reads what is on disk: tracked
+ * files and untracked-but-not-ignored ones, which is what `collectableSpecFiles`
+ * already does for the same reason.
+ */
 function appSpecFiles(): string[] {
-  return execFileSyncClean('git', ['ls-files', 'tests/apps'], { cwd: ROOT, encoding: 'utf8' })
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.endsWith('.spec.ts'));
+  return collectableSpecFiles(ROOT).filter((file) => file.startsWith('tests/apps/'));
 }
 
 test.describe('no application but one has live specs at all @unit', () => {
@@ -100,10 +129,53 @@ test.describe('no application but one has live specs at all @unit', () => {
     );
     const offenders = files.filter(
       (file) =>
-        !file.startsWith(`tests/apps/${WRITE_HOME}/`) &&
+        !WRITE_HOMES.some((home) => file.startsWith(`tests/apps/${home}/`)) &&
         WRITE_TAG.test(stripComments(readFileSync(path.join(ROOT, file), 'utf8'))),
     );
     expect(offenders, offenders.join('\n')).toEqual([]);
+  });
+
+  test('W4: an ecom write can only be reached through the GATE', () => {
+    // wrong: W2 says where a `@write` tag may live and nothing about how a submit
+    // is authorised. `createWriteSession` is exported — the fixture needs it — so a
+    // spec that imported it directly would build its own permission and never meet
+    // `checkWriteGate` at all. Every refusal path tested in
+    // `ecom-write-gate.spec.ts` would still pass while being unreachable, which is
+    // the §V shape: safety that moved to B while A quietly stopped being load-
+    // bearing.
+    //
+    // So the constructor is reachable from exactly one place, and a spec gets
+    // permission only by asking the fixture for it.
+    const specs = collectableSpecFiles(ROOT).filter((file) => file.startsWith('tests/apps/'));
+    const direct = specs.filter((file) =>
+      /\bcreateWriteSession\b/.test(stripComments(readFileSync(path.join(ROOT, file), 'utf8'))),
+    );
+    expect(direct, `a spec builds its own write permission: ${direct.join(', ')}`).toEqual([]);
+
+    // §AA — the detector works. The fixture DOES call it, so a pattern that had
+    // stopped matching would be caught here rather than reporting every spec clean.
+    const fixture = stripComments(
+      readFileSync(path.join(ROOT, 'tests', 'apps', 'ecom', 'fixtures.ts'), 'utf8'),
+    );
+    expect(
+      fixture,
+      'the fixture no longer creates the session — where does it come from now?',
+    ).toMatch(/\bcreateWriteSession\b/);
+    expect(fixture, 'the fixture creates a session without consulting the gate').toMatch(
+      /\bcheckWriteGate\b/,
+    );
+
+    // And every file that submits does so through a permit it was GIVEN.
+    const submitters = specs.filter((file) =>
+      /\bsubmitOnce\b/.test(stripComments(readFileSync(path.join(ROOT, file), 'utf8'))),
+    );
+    expect(submitters.length, 'no spec submits at all — W4 is vacuous').toBeGreaterThan(0);
+    for (const file of submitters) {
+      expect(
+        stripComments(readFileSync(path.join(ROOT, file), 'utf8')),
+        `${file} submits without asking for a write permit`,
+      ).toMatch(/\bwritePermit\b/);
+    }
   });
 
   test('W3: the detector FINDS the two tag sites that do exist', () => {
@@ -131,10 +203,24 @@ test.describe('no application but one has live specs at all @unit', () => {
             .length,
       )
       .reduce((a, b) => a + b, 0);
-    expect(sites, 'ALLOW_WRITES is documented as affecting three tests, at two tag sites').toBe(2);
+    /**
+     * FOUR SITES NOW, and the arithmetic is named rather than implied.
+     *
+     * Two in dms, unchanged: `admin.spec.ts` tags a describe holding two tests and
+     * `file-explorer.spec.ts` tags one — three tests, two sites, all gated by
+     * `ALLOW_WRITES` and all still skipped.
+     *
+     * Two in ecom, added 2026-11-30: `write.spec.ts` tags two describes, one for
+     * the positive creates and one for the blocked-submit negatives. They are NOT
+     * gated by `ALLOW_WRITES` — a separate and stricter mechanism holds them, and
+     * conflating the two counts is how somebody would later conclude that setting
+     * `ALLOW_WRITES` affects ecom.
+     */
+    expect(sites, 'two sites in dms under ALLOW_WRITES, two in ecom under checkWriteGate').toBe(4);
     expect(tagged.sort()).toEqual([
       'tests/apps/dms/admin.spec.ts',
       'tests/apps/dms/file-explorer.spec.ts',
+      'tests/apps/ecom/write.spec.ts',
     ]);
   });
 

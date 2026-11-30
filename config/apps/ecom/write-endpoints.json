@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "//": "THE ONE ENDPOINT EACH MODULE'S CREATE MAY CALL. In a @write run the network guard permits a non-GET only to a declared API origin AND only on the path pinned here for the module being written. Anything else — another module's endpoint, a PUT or a DELETE, a second create — fails the test.",
+  "//unpinned": "A module with NO entry is in OBSERVE mode: the first non-GET to a declared API origin is recorded and reported so it can be pinned, and any further one fails. That is deliberately a one-time state — the point of pinning is that the second run cannot write anywhere the first did not, and leaving a module unpinned forever would quietly keep that weaker rule.",
+  "//always": "The sign-in POST and the application's own audit-log write are permitted for every module, because they are not the module's write: the first mints the session every page needs, and the second is something the application does on our behalf whatever we touch. Both are matched on the path and neither may create a business record.",
+  "alwaysAllowed": [
+    {
+      "path": "/auth/api/Auth/login",
+      "why": "the sign-in itself — it mints a session, and every page needs one"
+    },
+    {
+      "path": "/admin/api/AuditLog/Create",
+      "why": "the application's own audit entry, written on our behalf by the act of using it; observed on 2026-11-26 in the archived traces of a READ-ONLY run, which is what shows it is not ours"
+    }
+  ],
+  "modules": {}
+}

@@ -20,6 +20,7 @@ import {
   summarize,
   summariseEndpoints,
   summariseRunNetwork,
+  type CreatedRecordEntry,
   type DriftRow,
   type EndpointRow,
   type EndpointTestInput,
@@ -66,6 +67,16 @@ export const SHEET_DRIFT_CSV = 'sheet-drift.csv';
  * travels cannot be two different names (§AE).
  */
 export const API_CALLS_CSV = 'api-calls.csv';
+
+/**
+ * The annotation a write spec uses to record what it created.
+ *
+ * Exported from the reporter that AGGREGATES them and imported by the spec that
+ * WRITES them, for the same reason `NETWORK_ATTACHMENT` is: two spellings would
+ * mean a record exists in a customer's database and not in this run's ledger,
+ * which is the one outcome the ledger exists to prevent (§AE).
+ */
+export const CREATED_RECORD_ANNOTATION = 'created-record';
 
 export interface AitpReporterOptions {
   /** Directory for run.json / summary.html. Defaults to artifacts/reports. */
@@ -261,6 +272,16 @@ export default class AitpReporter implements Reporter {
     // the API and the mail both read. The CSV is written after, from these rows.
     const driftRows = this.collectSheetDrift();
     if (driftRows) this.run.sheetDrift = this.summariseSheetDrift(driftRows);
+    /**
+     * THE CREATED-RECORD LEDGER, before run.json is written.
+     *
+     * Only when something was created. An empty array on every read-only run
+     * would say "this run created nothing" about runs that could not create
+     * anything, and the two deserve different answers — the second is the
+     * normal state and the first is a write run that did not work.
+     */
+    const created = this.collectCreatedRecords();
+    if (created.length > 0) this.run.createdRecords = created;
     this.run.finishedAt = new Date().toISOString();
     this.run.summary.durationMs = Date.now() - this.startedAt;
     this.run.status =
@@ -445,6 +466,44 @@ export default class AitpReporter implements Reporter {
       summary: summariseRunNetwork(perTest),
       endpoints: summariseEndpoints(perTestWithModule),
     };
+  }
+
+  /**
+   * Every record a write test said it created.
+   *
+   * Read from annotations, because the spec that created one is the only thing
+   * that knows what it typed, and a reporter re-deriving it from the network
+   * record would be guessing at which POST was which.
+   *
+   * A malformed entry is counted and warned about rather than dropped silently:
+   * a record that exists in a customer's database and not in this list is the
+   * one outcome this ledger exists to prevent.
+   */
+  private collectCreatedRecords(): CreatedRecordEntry[] {
+    const out: CreatedRecordEntry[] = [];
+    let unreadable = 0;
+    for (const result of this.results) {
+      for (const note of result.annotations ?? []) {
+        if (note.type !== CREATED_RECORD_ANNOTATION) continue;
+        if (typeof note.description !== 'string') {
+          unreadable += 1;
+          continue;
+        }
+        try {
+          out.push(JSON.parse(note.description) as CreatedRecordEntry);
+        } catch {
+          unreadable += 1;
+        }
+      }
+    }
+    if (unreadable > 0) {
+      this.log.warn(
+        'Some created-record entries could not be read — a record may exist in the application ' +
+          "that is NOT in this run's ledger",
+        { unreadable, read: out.length },
+      );
+    }
+    return out;
   }
 
   /**

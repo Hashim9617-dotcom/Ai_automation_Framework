@@ -51,7 +51,8 @@ Probed 2026-11-30 — dialog **Create Category**, 21 field(s), **2 required**.
 | Slug                 | no       | text     | no                                     |
 | Meta Description     | no       | textarea | no                                     |
 
-**Sheet case** `CAT-003` names: `Name`, `Display Order`, `Status`, `Is Top Level`.
+> **The application demands 1 more field(s) that this probe cannot see**: `Department`. Measured on 2026-11-30 by submitting the form and reading its own validation messages. They are real, they are required, and they are custom dropdowns rather than `input` or `select` elements — so the sheet was right to name them and an earlier version of this document was wrong to call them absent.
+> **Sheet case** `CAT-003` names: `Name`, `Display Order`, `Status`, `Is Top Level`.
 
 **Not on the form:** `Name`, `Status` — the sheet asks for values the create dialog has nowhere to put.
 
@@ -87,9 +88,10 @@ Probed 2026-11-30 — dialog **Create Payment Terms**, 4 field(s), **4 required*
 | Credit Days*            | **yes**  | number  | yes                                    |
 | Advance Percentage (%)* | **yes**  | number  | **NO — required but not in the sheet** |
 
-**Sheet case** `PTERM-003` names: `Type`, `Credit Days`, `Advance %`, `Due Date Rule`, `Status`.
+> **The application demands 2 more field(s) that this probe cannot see**: `Payment Term Type`, `Due Date Rule`. Measured on 2026-11-30 by submitting the form and reading its own validation messages. They are real, they are required, and they are custom dropdowns rather than `input` or `select` elements — so the sheet was right to name them and an earlier version of this document was wrong to call them absent.
+> **Sheet case** `PTERM-003` names: `Type`, `Credit Days`, `Advance %`, `Due Date Rule`, `Status`.
 
-**Not on the form:** `Type`, `Advance %`, `Due Date Rule`, `Status` — the sheet asks for values the create dialog has nowhere to put.
+**Not on the form:** `Type`, `Advance %`, `Status` — the sheet asks for values the create dialog has nowhere to put.
 
 **Required by the form, absent from the sheet:** `Payment Term Code*`, `Payment Term Name*`, `Advance Percentage (%)*` — a tester following the sheet alone cannot complete this form.
 
@@ -104,6 +106,7 @@ Probed 2026-11-30 — dialog **Create Unit of Measure**, 4 field(s), **2 require
 | Symbol        | no       | text    | yes           |
 | Display Order | no       | number  | no            |
 
-**Sheet case** `UOM-003` names: `Code`, `Name`, `Symbol`, `UOM Family`, `Status`.
+> **The application demands 1 more field(s) that this probe cannot see**: `UOM Family`. Measured on 2026-11-30 by submitting the form and reading its own validation messages. They are real, they are required, and they are custom dropdowns rather than `input` or `select` elements — so the sheet was right to name them and an earlier version of this document was wrong to call them absent.
+> **Sheet case** `UOM-003` names: `Code`, `Name`, `Symbol`, `UOM Family`, `Status`.
 
-**Not on the form:** `UOM Family`, `Status` — the sheet asks for values the create dialog has nowhere to put.
+**Not on the form:** `Status` — the sheet asks for values the create dialog has nowhere to put.

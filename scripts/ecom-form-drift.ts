@@ -126,7 +126,37 @@ for (const spec of specs.sort((a, b) => a.module.localeCompare(b.module))) {
     );
   }
   lines.push('');
-  const missing = sheetFields.filter((s) => !formFields.some((f) => norm(f.label) === norm(s)));
+  /**
+   * FIELDS THE APPLICATION ITSELF DEMANDED, which the probe could not see.
+   *
+   * This section exists because the first version of this document was WRONG in
+   * the direction that matters. It listed `UOM Family`, `Due Date Rule` and
+   * `Payment Term Type` under "not on the form" — and the first write run had
+   * the application answer `UOM Family is required.` when a submit was blocked.
+   * The sheet was right about them all along; the probe's field query cannot see
+   * a dropdown built from a button and a portalled list.
+   *
+   * So they are named here as PRESENT, and they are subtracted from the
+   * "not on the form" list below rather than being reported twice.
+   */
+  const invisible = spec.validationRequired ?? [];
+  if (invisible.length > 0) {
+    lines.push('');
+    lines.push(
+      `> **The application demands ${invisible.length} more field(s) that this probe cannot ` +
+        `see**: ${invisible.map((f) => `\`${f}\``).join(', ')}. Measured on 2026-11-30 by ` +
+        'submitting the form and reading its own validation messages. They are real, they are ' +
+        'required, and they are custom dropdowns rather than `input` or `select` elements — ' +
+        'so the sheet was right to name them and an earlier version of this document was ' +
+        'wrong to call them absent.',
+    );
+  }
+
+  const missing = sheetFields.filter(
+    (s) =>
+      !formFields.some((f) => norm(f.label) === norm(s)) &&
+      !invisible.some((f) => norm(f) === norm(s)),
+  );
   if (positive) {
     lines.push(
       `**Sheet case** \`${String(positive[C.id] ?? '').trim()}\` names: ` +

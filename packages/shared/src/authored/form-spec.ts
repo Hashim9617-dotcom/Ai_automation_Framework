@@ -67,6 +67,27 @@ export interface FormSpec {
    */
   tabs: Array<{ name: string | null; visited: boolean; why: string }>;
   fields: ProbedField[];
+  /**
+   * FIELDS THE APPLICATION ITSELF SAID WERE REQUIRED, when a submit was blocked.
+   *
+   * The probe finds fields by querying `input`, `select`, `textarea` and the
+   * combobox roles. A custom dropdown built from a `<button>` and a portalled
+   * list matches none of those, so it is invisible — and on 2026-11-30 the first
+   * write run proved there are four of them across these five forms:
+   *
+   *     Categories        Department is required.
+   *     Units of Measure  UOM Family is required.
+   *     Payment Terms     Payment Term Type is required. Due Date Rule is required.
+   *
+   * Every one is a field the QA sheet named and the drift report had called
+   * "not on the form". The sheet was right and the probe was blind.
+   *
+   * So this is the application's own answer, and `assessFillability` refuses any
+   * form that has one: a required control nobody can see is the exact condition
+   * under which "all required fields are fillable" is a statement about the
+   * instrument rather than about the form.
+   */
+  validationRequired?: string[];
 }
 
 /**
@@ -95,6 +116,34 @@ export interface FillabilityVerdict {
 export function assessFillability(spec: FormSpec): FillabilityVerdict {
   const required = spec.fields.filter((field) => field.required);
   const requiredLabels = required.map((field) => field.label);
+
+  /**
+   * THE APPLICATION'S OWN ANSWER OUTRANKS THE PROBE'S.
+   *
+   * Checked first, because it is the only evidence that can contradict a clean
+   * field list — and it did, for three of five modules, after the probe had
+   * called them fillable. A required field the probe cannot see makes every
+   * other clause here a statement about the instrument.
+   */
+  // BOTH sides are normalised. A probed label carries the asterisk that made it
+  // required (`Code*`) and a validation message usually does not (`Code`), so
+  // stripping only one side makes every demanded field look unseen — which would
+  // defer every form and hide the real blind spots among the false ones.
+  const bare = (label: string): string => label.replace(/\*+$/, '').trim().toLowerCase();
+  const unseen = (spec.validationRequired ?? []).filter(
+    (label) => !spec.fields.some((field) => bare(field.label) === bare(label)),
+  );
+  if (unseen.length > 0) {
+    return {
+      fillable: false,
+      why:
+        `the application reported ${unseen.length} required field(s) the probe never found — ` +
+        `${unseen.join(', ')}. They are controls the field query cannot see (not an input, a ` +
+        'select or anything with a combobox role), so this form cannot be filled from the ' +
+        'measurement even though every field the probe DID find is fillable.',
+      requiredLabels,
+    };
+  }
 
   const unvisited = spec.tabs.filter((tab) => !tab.visited);
   if (unvisited.length > 0) {

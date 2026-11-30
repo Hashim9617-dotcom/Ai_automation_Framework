@@ -273,6 +273,22 @@ export interface RunEndpointSummary {
   rows: EndpointRow[];
 }
 
+/** One record a write run created, as the ledger remembers it. */
+export interface CreatedRecordEntry {
+  module: string;
+  entity: string;
+  /** The AUTO code typed into the code field — how it is found again. */
+  code: string;
+  name: string;
+  createdId: string | null;
+  /** The create endpoint, path only and never a query string. */
+  endpoint: string | null;
+  status: number | null;
+  /** Whether an exact search of the grid found it afterwards. */
+  verifiedInGrid: boolean;
+  at: string;
+}
+
 export interface RunSummary {
   total: number;
   passed: number;
@@ -336,6 +352,17 @@ export interface Run {
    * matched perfectly. Absent means "nothing looked".
    */
   sheetDrift?: SheetDriftSummary;
+  /**
+   * RECORDS THIS RUN CREATED in the application under test.
+   *
+   * Absent for every read-only run, which is almost all of them — and absent is
+   * not an empty list: a run that wrote nothing because it never could and a run
+   * whose writes were not recorded are different, and only one of them is fine.
+   *
+   * Nothing deletes these. The list is the deliverable, so that removing them is
+   * a step somebody approves rather than a loop pointed at a shared system.
+   */
+  createdRecords?: CreatedRecordEntry[];
   /** Relative paths under artifacts/ for html report, trace, video, log. */
   artifacts: Record<string, string>;
   error?: string;

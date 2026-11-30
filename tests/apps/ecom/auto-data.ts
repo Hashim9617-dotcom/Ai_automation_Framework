@@ -1,0 +1,125 @@
+/**
+ * WHAT GETS TYPED INTO SOMEBODY ELSE'S DATABASE.
+ *
+ * Every value this suite creates must be recognisable at a glance as a test
+ * record, findable later by one search, and unique across runs. That is three
+ * requirements and they pull against a fourth — a code field with a length limit
+ * — so the rules are written down rather than improvised per module.
+ *
+ *     AUTO-20261130-ab12cd Brand        a NAME: readable, dated, unique
+ *     AUTO-20261130-ab12cd              a CODE, when it fits
+ *     AUTO-ab12cd                       a CODE, when it does not
+ *     ab12cd                            a CODE, when the field is tiny
+ *
+ * **The run tag is never dropped.** Truncation takes from the front, because the
+ * prefix is decoration and the tag is what makes the record findable and unique.
+ * A truncation rule that cut the end would produce `AUTO-2026113` twice in two
+ * runs and a duplicate-key error nobody could explain.
+ */
+
+/** The prefix every created value carries, so a human can spot one instantly. */
+export const AUTO_PREFIX = 'AUTO';
+
+/** `20261130` — the run's own date, so a stray record says when it was made. */
+export function autoDateStamp(at: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}`;
+}
+
+/** The full marker: `AUTO-20261130-ab12cd`. */
+export function autoMarker(stamp: string, runTag: string): string {
+  return `${AUTO_PREFIX}-${stamp}-${runTag}`;
+}
+
+/**
+ * A value that fits, keeping the run tag whatever happens.
+ *
+ * `maxLength` is read from the live element rather than configured, because a
+ * limit is the application's and guessing it is how a create fails with
+ * "value too long" and gets reported as a platform defect.
+ */
+export function autoValue(stamp: string, runTag: string, maxLength: number | null): string {
+  const full = autoMarker(stamp, runTag);
+  if (maxLength === null || maxLength <= 0 || full.length <= maxLength) return full;
+
+  const short = `${AUTO_PREFIX}-${runTag}`;
+  if (short.length <= maxLength) return short;
+
+  const tiny = `A-${runTag}`;
+  if (tiny.length <= maxLength) return tiny;
+
+  // The tag alone. If even this does not fit the caller must not invent one —
+  // see `autoValueOrRefuse`.
+  return runTag;
+}
+
+/**
+ * The same, but REFUSING rather than producing something unfindable.
+ *
+ * A field too short for even six characters cannot hold a marker, and a value
+ * that is not findable is worse than no value: it is a record in a customer's
+ * data that nobody can search for and nobody will clean up.
+ */
+export function autoValueOrRefuse(
+  label: string,
+  stamp: string,
+  runTag: string,
+  maxLength: number | null,
+): string {
+  const value = autoValue(stamp, runTag, maxLength);
+  if (maxLength !== null && maxLength > 0 && value.length > maxLength) {
+    throw new Error(
+      `refusing to fill "${label}": its maxlength is ${maxLength}, which cannot hold even the ` +
+        `${runTag.length}-character run tag. A value that cannot carry the tag cannot be found ` +
+        'again, and an unfindable record in a shared system is worse than a refused test.',
+    );
+  }
+  return value;
+}
+
+/**
+ * A readable NAME: the marker plus what it is.
+ *
+ * `AUTO-20261130-ab12cd Brand` rather than a bare marker, because the person who
+ * finds one of these in a list should not have to look up which suite made it.
+ */
+export function autoName(
+  stamp: string,
+  runTag: string,
+  what: string,
+  maxLength: number | null,
+): string {
+  const full = `${autoMarker(stamp, runTag)} ${what}`;
+  if (maxLength === null || maxLength <= 0 || full.length <= maxLength) return full;
+  return autoValueOrRefuse(what, stamp, runTag, maxLength);
+}
+
+/**
+ * A number for a required numeric field.
+ *
+ * Deliberately not derived from the run tag. A credit-days or display-order
+ * field means something to the application, and a large arbitrary number is more
+ * likely to trip a range validation than to be accepted — so the smallest
+ * plausible value is used and it is the same every run, because uniqueness is
+ * carried by the code and the name, not by every field.
+ */
+export const AUTO_NUMBER = '1';
+
+/** One record this run created, as the ledger remembers it. */
+export interface CreatedRecord {
+  module: string;
+  entity: string;
+  /** The AUTO code typed into the code field. */
+  code: string;
+  /** The AUTO name typed into the name field. */
+  name: string;
+  /** The id the application returned, when it returned one. `null` otherwise. */
+  createdId: string | null;
+  /** The create endpoint that was observed, path only. */
+  endpoint: string | null;
+  /** The status the create returned. */
+  status: number | null;
+  /** Whether the record was found in the grid afterwards by an exact search. */
+  verifiedInGrid: boolean;
+  at: string;
+}

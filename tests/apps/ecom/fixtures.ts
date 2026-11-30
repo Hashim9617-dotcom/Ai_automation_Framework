@@ -9,6 +9,8 @@ import {
   type NetworkRecord,
 } from './network';
 import { loadKnownFindings, type KnownFinding } from './known-findings';
+import { checkWriteGate, WRITE_OPT_IN_VAR } from './write-gate';
+import { createWriteSession, newRunTag, type WriteSession } from './write-session';
 import { readableName } from './components/names';
 
 /**
@@ -223,6 +225,16 @@ export interface EcomFixtures {
   apiOrigins: string[];
   /** Whether the guards fail a test or merely record what they would have failed. */
   networkGuardMode: NetworkGuardMode;
+  /**
+   * PERMISSION TO SUBMIT, for one module, once — or a refusal that says why not.
+   *
+   * The ONLY place a `WriteSession` is made. A test asks for `writePermit` and
+   * gets a function that runs `checkWriteGate` against what this run actually
+   * resolved and throws the whole refusal if any condition fails. There is no
+   * other constructor, which is what makes the gate unavoidable rather than
+   * merely conventional — a spec cannot reach a submit by not calling it.
+   */
+  writePermit: (entity: string, tags: readonly string[]) => WriteSession;
   /**
    * A context with NO saved state and NO seeding — for sign-in, sign-out and
    * expiry tests, whose claims a re-seeding init script would make vacuous.
@@ -487,6 +499,34 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
 
   network: async ({ context, appOrigin, apiOrigins, knownFindings }, use) => {
     await use(recordNetwork(context, appOrigin, apiOrigins, knownFindings));
+  },
+
+  writePermit: async ({ env, requestedGrep }, use, testInfo) => {
+    const runTag = newRunTag();
+    await use((entity: string, tags: readonly string[]): WriteSession => {
+      /**
+       * Everything the gate judges is read HERE and passed in (§AJ), so the gate
+       * itself is a pure function with a unit test per refusal path — which
+       * matters more here than anywhere else in this repo, because the refusal
+       * paths ARE the product.
+       */
+      const verdict = checkWriteGate({
+        application: env.application,
+        environment: env.name,
+        baseUrl: env.baseUrl,
+        optIn: process.env[WRITE_OPT_IN_VAR],
+        // Resolved in playwright.config.ts, which is the parent process and the
+        // only place that sees the real command line (§AJ).
+        grep: requestedGrep,
+        tags,
+      });
+      if (!verdict.allowed) throw new Error(verdict.why);
+      testInfo.annotations.push({
+        type: 'write-permitted',
+        description: `${entity}: ${verdict.why} (run tag ${runTag})`,
+      });
+      return createWriteSession(entity, runTag);
+    });
   },
 
   ecomConsoleErrors: async ({ context }, use) => {

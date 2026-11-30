@@ -61,5 +61,6 @@
       "optionCount": null,
       "tab": null
     }
-  ]
+  ],
+  "validationRequired": ["UOM Family"]
 }

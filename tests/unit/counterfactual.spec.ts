@@ -287,6 +287,11 @@ const COVERED = [
   // panel — is the counterfactual that matters: without it a form nobody could
   // read looks identical to a form with two required text fields.
   'tests/unit/form-spec.spec.ts',
+  // Added 2026-11-30 with ECOM-1b. Every test in it is a REFUSAL path, which is
+  // the point: this mechanism's product is what it declines to do, and a gate
+  // tested only on the case that passes is rule 2 guarding real records in an
+  // environment other people are using.
+  'tests/unit/ecom-write-gate.spec.ts',
 ];
 
 /**
