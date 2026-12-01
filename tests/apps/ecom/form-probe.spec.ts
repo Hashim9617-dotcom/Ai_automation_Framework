@@ -62,6 +62,29 @@ import type { FormSpec, ProbedField } from '@aitp/shared';
  * shows up as a required field the probe never found, and the module is
  * deferred rather than written to.
  */
+/**
+ * THE TAB NAMES, written out exactly, for the two dialogs whose tabs carry no
+ * ARIA at all.
+ *
+ * Measured by the probe on 2026-11-30 — it recorded `role`, `aria-selected`,
+ * `aria-controls`, `data-state` and `type` for each, and every one was null
+ * except `type="button"`. So nothing structural can identify them, and the
+ * alternative to declaring them is leaving two panels permanently unread and
+ * both modules permanently deferred.
+ *
+ * Exact strings, never a pattern: `/config|info/` would also match a
+ * `Save Configuration` button, which is the mistake this shape prevents. They
+ * are written into the committed form spec too, so a reviewer sees them where
+ * the rest of the form's structure lives.
+ */
+const DECLARED_TABS: Record<string, string[]> = {
+  Department: ['Basic Info', 'SEO Config', 'AI Config'],
+  Brand: ['Basic Info', 'AI Config'],
+  Category: [],
+  PaymentTerms: [],
+  UnitOfMeasure: [],
+};
+
 const DROPDOWN_LABELS: Record<string, string[]> = {
   Brand: ['Brand Type', 'Country'],
   Category: ['Department'],
@@ -116,13 +139,25 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
         for (const field of probed) fields.push({ ...field, tab: tabName });
       };
 
-      if (tabNames.length === 0) {
-        tabs.push({ name: null, visited: true, why: 'the dialog has no role="tab" controls' });
+      /**
+       * DECLARED tabs are visited too, which is what unblocks Departments and
+       * Brands. Their names come from the committed form spec — a human wrote
+       * them after the probe measured that the controls carry no ARIA at all.
+       */
+      const declared = DECLARED_TABS[probe.entity] ?? [];
+      const toVisit = tabNames.length > 0 ? tabNames : declared;
+
+      if (toVisit.length === 0) {
+        tabs.push({ name: null, visited: true, why: 'the dialog has no tab controls' });
         await readCurrentPanel(null);
       } else {
-        for (const name of tabNames) {
-          await module.drawer.clickTab(name);
-          tabs.push({ name, visited: true, why: 'selected by role="tab"' });
+        for (const name of toVisit) {
+          await module.drawer.clickTab(name, declared);
+          tabs.push({
+            name,
+            visited: true,
+            why: tabNames.length > 0 ? 'selected by role="tab"' : 'declared by exact name',
+          });
           await readCurrentPanel(name);
         }
       }
@@ -136,10 +171,21 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
        * whose two unread panels were never opened is the confident wrong answer
        * this whole probe exists to avoid.
        */
+      /**
+       * Tab-like buttons that were NOT visited — and only those.
+       *
+       * This used to run whenever the dialog had no `role="tab"`, which after
+       * declared tabs arrived listed every panel TWICE: once as visited and
+       * once as unread. A form spec saying a panel is both is worse than one
+       * saying neither, because `assessFillability` believes the unread entry
+       * and defers a module whose panels were all read.
+       */
+      const visitedNames = new Set(tabs.filter((t) => t.visited).map((t) => t.name));
       if (tabNames.length === 0) {
         const buttons = await module.drawer.root().first().getByRole('button').all();
         for (const button of buttons) {
           const name = (await button.innerText()).trim();
+          if (visitedNames.has(name)) continue;
           if (!/config|info|detail|seo|ai|general|basic/i.test(name)) continue;
           /**
            * WHAT THE CONTROL ACTUALLY CARRIES, recorded rather than assumed.
@@ -206,6 +252,20 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
        * selected here: this is the read-only probe, and a count is all
        * `assessFillability` needs.
        */
+      /**
+       * BACK TO THE FIRST PANEL before the dropdowns are probed.
+       *
+       * Visiting tabs leaves the dialog on the LAST one, and every required
+       * dropdown lives on the first. Measured: Brands came back with both of
+       * its dropdowns unopenable and was deferred for it — not because the
+       * controls are awkward but because the probe was looking at AI Config.
+       */
+      if (toVisit.length > 1) {
+        await module.drawer.clickTab(toVisit[0]!, declared).catch(() => {
+          /* a dialog with no tabs needs no return trip */
+        });
+      }
+
       for (const label of DROPDOWN_LABELS[probe.entity] ?? []) {
         const marker = `d${fields.length}`;
         try {
@@ -253,7 +313,11 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
             hasDefault: false,
             disabled: false,
             optionCount: count,
-            tab: null,
+            // The panel they were probed ON — the dialog was returned to the
+            // first tab above. Recording `null` here made every dropdown look
+            // like it belonged to no panel, and the write spec, which fills the
+            // first panel's fields, skipped both of Brands' required ones.
+            tab: toVisit[0] ?? null,
           });
         } catch (error) {
           fields.push({
@@ -266,7 +330,7 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
             hasDefault: false,
             disabled: false,
             optionCount: null,
-            tab: null,
+            tab: toVisit[0] ?? null,
             openFailed: (error as Error).message.split('\n')[0]?.slice(0, 160),
           });
           await page.keyboard.press('Escape').catch(() => {});
@@ -298,6 +362,7 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
         ...(previous?.validationRequired
           ? { validationRequired: previous.validationRequired }
           : {}),
+        ...(declared.length > 0 ? { declaredTabs: declared } : {}),
         schemaVersion: 1,
         module: probe.module,
         entity: probe.entity,

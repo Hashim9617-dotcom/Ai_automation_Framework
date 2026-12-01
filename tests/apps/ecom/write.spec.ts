@@ -5,14 +5,16 @@ import { test, expect } from './fixtures';
 import { ModulePage, selectFirstOption } from './components';
 import { PROBE_MODULES, formSpecPath } from './form-spec';
 import {
-  AUTO_NUMBER,
+  autoNumber,
   autoDateStamp,
   autoName,
   autoValueOrRefuse,
   type CreatedRecord,
 } from './auto-data';
 import { recordCreated } from './created-ledger';
+import { describeApiError, extractApiErrorMessages } from './api-error';
 import { judgeWriteRequest, loadWriteEndpoints } from './write-endpoints';
+import { reconcile, reconcileMessage } from './reconcile';
 
 /**
  * THE FIRST WRITES THIS SUITE HAS EVER MADE.
@@ -77,8 +79,11 @@ async function fillField(
   const maxLength = max === null ? null : Number(max);
 
   if (field.control === 'number') {
-    await element.fill(AUTO_NUMBER);
-    return AUTO_NUMBER;
+    // Derived from the run tag, not a constant: the application rejected a
+    // create with `Property 'DisplayOrder' value '1' already exists`.
+    const value = autoNumber(runTag);
+    await element.fill(value);
+    return value;
   }
   if (field.control === 'checkbox') {
     await element.check();
@@ -139,7 +144,34 @@ async function stampProbeIds(module: ModulePage, spec: FormSpec): Promise<void> 
  * that has one — which is how a correct guard starts looking like a bug.
  */
 function stampableFields(spec: FormSpec): ProbedField[] {
-  return spec.fields.filter((field) => field.control !== 'custom-dropdown');
+  return visibleFields(spec).filter((field) => field.control !== 'custom-dropdown');
+}
+
+/**
+ * The fields on the panel the dialog OPENS on.
+ *
+ * Departments and Brands render three panels and two; the probe reads all of
+ * them, so the spec lists sixteen fields where the open dialog shows six. A
+ * stamp that counted all sixteen would fail on every tabbed form.
+ *
+ * `tab === null` covers an untabbed dialog, where every field is showing.
+ */
+function visibleFields(spec: FormSpec): ProbedField[] {
+  const first = spec.declaredTabs?.[0] ?? null;
+  return spec.fields.filter((field) => (field.tab ?? null) === first);
+}
+
+/**
+ * Nothing REQUIRED may hide on a panel this test does not open.
+ *
+ * Checked rather than assumed. Today every required field on all five forms is
+ * on the first panel — but a form that grows a required field on `SEO Config`
+ * would otherwise be submitted without it, and the application's refusal would
+ * be reported as a mysterious 400 rather than as the obvious thing it is.
+ */
+function requiredOffFirstPanel(spec: FormSpec): ProbedField[] {
+  const visible = new Set(visibleFields(spec));
+  return spec.fields.filter((field) => field.required && !visible.has(field));
 }
 
 /**
@@ -202,7 +234,12 @@ test.describe('Ecom master create @ecom @write', () => {
       await stampProbeIds(module, spec);
 
       const typed = new Map<string, string>();
-      for (const field of spec.fields) {
+      expect(
+        requiredOffFirstPanel(spec).map((f) => f.label),
+        `${probe.module}: a required field is on a panel this test does not open`,
+      ).toEqual([]);
+
+      for (const field of visibleFields(spec)) {
         if (!field.required) continue;
         if (field.control === 'custom-dropdown') {
           // Located by LABEL and picked by POSITION — the option's text is a
@@ -227,6 +264,26 @@ test.describe('Ecom master create @ecom @write', () => {
       const codeValue = typed.get(code.label)!;
       const nameValue = name ? typed.get(name.label)! : codeValue;
 
+      /**
+       * THE REFUSAL MESSAGE, captured at the only moment it exists.
+       *
+       * `recordNetwork` deliberately keeps no bodies — a response body on this
+       * application is a customer's record. So a listener is attached for the
+       * submit alone, reads the body of a FAILING non-GET only, extracts the
+       * allowlisted message keys, and keeps nothing else. The raw body never
+       * leaves this closure.
+       */
+      const serverSaid: string[] = [];
+      page.on('response', (response) => {
+        if (response.request().method() === 'GET' || response.status() < 400) return;
+        void response
+          .json()
+          .then((body: unknown) => serverSaid.push(...extractApiErrorMessages(body)))
+          .catch(() => {
+            /* not JSON, or already consumed — the status is still reported */
+          });
+      });
+
       const before = network.requests.length;
       await module.drawer.submitOnce('Create', session, probe.entity);
       await module.drawer.waitForClosed(20_000).catch(() => {
@@ -235,15 +292,46 @@ test.describe('Ecom master create @ecom @write', () => {
 
       // ---- what went on the wire, judged against the pinned policy ----
       const sent = network.requests.slice(before).filter((r) => r.method !== 'GET');
+
+      /**
+       * ANYTHING THAT RETURNED 2xx IS A RECORD, written down BEFORE it is judged.
+       *
+       * Twice now a create landed and went unlogged — the first time because the
+       * ledger sat behind a verification that threw, the second because a
+       * classification bug threw before the ledger was reached at all. Both were
+       * one assertion away from the ledger, which is one assertion too many.
+       *
+       * So the provisional entry comes from the NETWORK RECORD, which cannot be
+       * wrong about what was sent, and it is written before any judgement. The
+       * entry is refined below once the code is read back from the grid; an
+       * early one with the typed code is far better than an accurate one that
+       * never happens.
+       */
+      for (const request of sent) {
+        if (request.status < 200 || request.status >= 300) continue;
+        recordCreated(testInfo, {
+          module: probe.module,
+          entity: probe.entity,
+          code: codeValue,
+          name: nameValue,
+          createdId: null,
+          endpoint: request.path,
+          status: request.status,
+          verifiedInGrid: false,
+          provisional: true,
+          at: new Date().toISOString(),
+        });
+      }
+
       const creates = sent.filter(
-        (r) => judgeWriteRequest(r, probe.entity, policy).kind !== 'allowed',
+        (r) => judgeWriteRequest(r, probe.entity, policy).kind === 'create',
       );
       for (const request of sent) {
         const judged = judgeWriteRequest(request, probe.entity, policy);
         if (judged.kind === 'refused') {
           throw new Error(`${probe.module}: a forbidden write was sent — ${judged.why}`);
         }
-        if (judged.kind === 'observed') {
+        if (judged.kind === 'create' && !judged.pinned) {
           testInfo.annotations.push({
             type: 'write-endpoint-observed',
             description: `${probe.entity}: ${judged.pin.method} ${judged.pin.path}`,
@@ -294,6 +382,27 @@ test.describe('Ecom master create @ecom @write', () => {
       ).toBe(1);
 
       const create = creates[0]!;
+      /**
+       * WHAT THE SERVER SAID, when it refused.
+       *
+       * Categories answered 400 to a create with every required field filled
+       * and the run could report only the number — which sends nobody anywhere,
+       * while the server was saying what was wrong the whole time. The body is
+       * read through an ALLOWLIST of message-shaped keys, so the rejected
+       * record, which is most of a 400 body on a create, never travels.
+       */
+      if (create.status >= 400) {
+        const said = describeApiError(create.status, serverSaid);
+        testInfo.annotations.push({
+          type: 'create-refused',
+          description: `${probe.module}: ${said}`,
+        });
+        throw new Error(
+          `${probe.module}: the create was REFUSED — ${said}\n` +
+            `  endpoint: ${create.method} ${create.path}\n` +
+            '  Nothing was created and nothing is retried: a write is attempted once.',
+        );
+      }
       expect(
         create.status,
         `${probe.module}: the create returned ${create.status}, not a 2xx`,
@@ -317,19 +426,40 @@ test.describe('Ecom master create @ecom @write', () => {
        * assertion further down — it simply fails having written down what it
        * created first.
        */
+      /**
+       * SEARCHED BY THE RUN TAG, not by the value that was typed.
+       *
+       * Measured 2026-12-01: Units of Measure stores `AUTO202612019564bb` for a
+       * code typed as `AUTO-20261201-9564bb` — the application strips the
+       * hyphens. Payment Terms keeps them. So a lookup for what the test typed
+       * found nothing for one module and everything for another, and the run
+       * reported a created record as unverified while it sat in the grid.
+       *
+       * The run tag is six alphanumeric characters and survives any such
+       * normalisation, which is why it was chosen as the tail of every value in
+       * the first place. What the application actually STORED is read back and
+       * recorded, so the ledger holds the string somebody would search for.
+       */
       const search = module.grid.search().first();
       let verified = false;
       let verifyError: string | null = null;
+      let storedCode = codeValue;
+      let rowsWithTag: string[] = [];
       try {
         if ((await search.count()) > 0) {
-          await search.fill(codeValue);
+          await search.fill(session.runTag);
           await expect(async () => {
-            const text = await module.grid.rows().allInnerTexts();
-            expect(text.join('\n')).toContain(codeValue);
+            const rows = await module.grid.rows().allInnerTexts();
+            rowsWithTag = rows.filter((row) => row.includes(session.runTag));
+            expect(
+              rowsWithTag.length,
+              `no row contains the run tag ${session.runTag}`,
+            ).toBeGreaterThan(0);
+            storedCode = rowsWithTag[0]!.match(/AUTO[A-Za-z0-9-]*/)?.[0] ?? codeValue;
           }).toPass({ timeout: 15_000 });
           verified = true;
         } else {
-          verifyError = 'the list page has no search box, so an exact lookup was not possible';
+          verifyError = 'the list page has no search box, so a lookup was not possible';
         }
       } catch (error) {
         verifyError = (error as Error).message.split('\n')[0]?.slice(0, 160) ?? 'unknown';
@@ -338,7 +468,10 @@ test.describe('Ecom master create @ecom @write', () => {
       const record: CreatedRecord = {
         module: probe.module,
         entity: probe.entity,
-        code: codeValue,
+        // What the application STORED when it differs from what was typed, so
+        // the ledger holds the string somebody would actually search for.
+        code: storedCode,
+        typedCode: storedCode === codeValue ? undefined : codeValue,
         name: nameValue,
         createdId: null,
         endpoint: create.path,
@@ -352,6 +485,41 @@ test.describe('Ecom master create @ecom @write', () => {
           type: 'created-but-unverified',
           description: `${probe.module} ${codeValue}: ${verifyError}`,
         });
+      }
+
+      /**
+       * THE LEDGER AGAINST THE APPLICATION, before this test is allowed to pass.
+       *
+       * The ledger says what the run believes it created; the grid says what is
+       * there. Until something compares them the ledger is a record of intent —
+       * and the first write run left two records in the application that no
+       * artifact mentioned, while reporting a failure about something else.
+       *
+       * Exactly one row for this run tag is the whole expectation: more is a
+       * second submit, fewer is a create that did not land or a lookup that
+       * cannot see it.
+       */
+      const reconciliation = reconcile(
+        [
+          {
+            module: probe.module,
+            entity: probe.entity,
+            runTag: session.runTag,
+            found: rowsWithTag.length,
+            codes: [
+              ...new Set(rowsWithTag.map((r) => r.match(/AUTO[A-Za-z0-9-]*/)?.[0] ?? storedCode)),
+            ],
+          },
+        ],
+        [record],
+        1,
+      );
+      testInfo.annotations.push({
+        type: 'reconcile',
+        description: `${probe.module}: ${reconciliation.summary.join(' ; ')}`,
+      });
+      if (reconciliation.problems.length > 0) {
+        throw new Error(reconcileMessage(reconciliation));
       }
 
       expect(verified, `${probe.module}: ${codeValue} was not found in the grid afterwards`).toBe(
@@ -399,7 +567,7 @@ test.describe('Ecom master create validation @ecom @write', () => {
       await module.openCreate();
       await stampProbeIds(module, spec);
 
-      for (const field of spec.fields) {
+      for (const field of visibleFields(spec)) {
         if (!field.required || field === target) continue;
         if (field.control === 'custom-dropdown') {
           await selectFirstOption(page, module.drawer, field.label, `dd${field.probeId}`);
@@ -421,9 +589,10 @@ test.describe('Ecom master create validation @ecom @write', () => {
        */
       await page.waitForTimeout(2_000);
       const sent = network.requests.slice(before).filter((r) => r.method !== 'GET');
-      const business = sent.filter(
-        (r) => judgeWriteRequest(r, probe.entity, loadWriteEndpoints()).kind !== 'allowed',
-      );
+      const business = sent.filter((r) => {
+        const judged = judgeWriteRequest(r, probe.entity, loadWriteEndpoints());
+        return judged.kind === 'create' || judged.kind === 'refused';
+      });
       expect(
         business.map((r) => `${r.method} ${r.path}`),
         `${probe.module}: a submit with a blank ${target.label} sent a write`,

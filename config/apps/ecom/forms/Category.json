@@ -1,15 +1,16 @@
 {
+  "validationRequired": ["Department"],
   "schemaVersion": 1,
   "module": "Categories",
   "entity": "Category",
   "dialogTitle": "Create Category",
-  "probedAt": "2026-12-01T06:47:12.510Z",
+  "probedAt": "2026-12-01T11:16:46.285Z",
   "dismissedBy": "cancel",
   "tabs": [
     {
       "name": null,
       "visited": true,
-      "why": "the dialog has no role=\"tab\" controls"
+      "why": "the dialog has no tab controls"
     }
   ],
   "fields": [
@@ -277,6 +278,5 @@
       "optionCount": 9,
       "tab": null
     }
-  ],
-  "validationRequired": ["Department"]
+  ]
 }

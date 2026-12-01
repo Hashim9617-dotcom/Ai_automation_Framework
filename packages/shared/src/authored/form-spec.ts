@@ -66,6 +66,23 @@ export interface FormSpec {
    * reach would read as complete. The reason is recorded beside it.
    */
   tabs: Array<{ name: string | null; visited: boolean; why: string }>;
+  /**
+   * EXACT tab names this module's dialog is DECLARED to have.
+   *
+   * Departments and Brands render their tabs as plain `<button type="button">`
+   * with no `role`, no `aria-selected` and no `aria-controls` — measured
+   * 2026-11-30 by recording the attributes rather than assuming them. So
+   * nothing structural identifies one, and the suite refused to click a control
+   * it could not identify, leaving two panels unread and both modules deferred.
+   *
+   * This is the deliberate act that unblocks them: a human writes the exact
+   * names here, a reviewer sees them in the diff, and the Drawer will click a
+   * control inside a dialog only when its name matches one of them EXACTLY.
+   * It is an allowlist of three strings, not a pattern — `/config|info/` would
+   * match a `Save Configuration` button, and that is the mistake this shape
+   * exists to make impossible.
+   */
+  declaredTabs?: string[];
   fields: ProbedField[];
   /**
    * FIELDS THE APPLICATION ITSELF SAID WERE REQUIRED, when a submit was blocked.

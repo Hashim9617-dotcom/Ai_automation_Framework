@@ -13,5 +13,22 @@
       "why": "the application's own audit entry, written on our behalf by the act of using it; observed on 2026-11-26 in the archived traces of a READ-ONLY run, which is what shows it is not ours"
     }
   ],
-  "modules": {}
+  "//observed": "All three were observed on 2026-12-01 in the first real write run, and all three answered a POST — Category with 400, the other two with 200. They are pinned from what the application DID, not from a route table: a path somebody read off a swagger page is a claim about the application, and this file's whole job is to refuse a write that goes anywhere the suite has not already watched it go.",
+  "modules": {
+    "Category": {
+      "path": "/template/api/Dynamic/ByName/ECommerceERP/Category",
+      "method": "POST",
+      "observedOn": "2026-12-01"
+    },
+    "UnitOfMeasure": {
+      "path": "/template/api/Dynamic/ByName/ECommerceERP/UnitOfMeasure",
+      "method": "POST",
+      "observedOn": "2026-12-01"
+    },
+    "PaymentTerms": {
+      "path": "/template/api/Dynamic/ByName/ECommerceERP/PaymentTerms",
+      "method": "POST",
+      "observedOn": "2026-12-01"
+    }
+  }
 }

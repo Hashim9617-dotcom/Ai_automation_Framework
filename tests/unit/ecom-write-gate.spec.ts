@@ -14,9 +14,12 @@ import { REQUESTED_GREP_VAR, cliGrepText, resolveRequestedGrep } from '@aitp/exe
 import { createWriteSession } from '../apps/ecom/write-session';
 import { judgeWriteRequest, type WriteEndpointPolicy } from '../apps/ecom/write-endpoints';
 import {
+  AUTO_NUMBER,
+  AUTO_NUMBER_MAX,
   autoDateStamp,
   autoMarker,
   autoName,
+  autoNumber,
   autoValue,
   autoValueOrRefuse,
 } from '../apps/ecom/auto-data';
@@ -305,6 +308,32 @@ test.describe('AUTO test data @unit', () => {
     expect(autoValueOrRefuse('Code*', stamp, 'ab12cd', 6)).toBe('ab12cd');
   });
 
+  test('AD4: a numeric field gets a value unique to the RUN, not a constant', () => {
+    // wrong: a constant `1`, with a comment claiming uniqueness is carried by the
+    // code and the name. The application answered in as many words:
+    //
+    //     400 — Property 'DisplayOrder' value '1' already exists.
+    //           This field must be unique.
+    //
+    // Derived from the run tag rather than random, so a record found later with
+    // display order 44718 can be traced to the run that made it.
+    const a = autoNumber('9564bb');
+    const b = autoNumber('458ca2');
+    expect(a).not.toBe(b);
+    for (const value of [a, b]) {
+      const n = Number(value);
+      // Above anything a human types by hand, and inside five digits.
+      expect(n).toBeGreaterThanOrEqual(10_000);
+      expect(n).toBeLessThan(AUTO_NUMBER_MAX);
+    }
+    // Same tag, same number — it is derived, so a re-read of a ledger entry
+    // reproduces it rather than inventing a new one.
+    expect(autoNumber('9564bb')).toBe(a);
+    // A tag that is not hex degrades to the old constant rather than NaN, which
+    // would be typed into the field as the literal text "NaN".
+    expect(autoNumber('zzzzzz')).toBe(AUTO_NUMBER);
+  });
+
   test('AD3: a NAME says what it is, and falls back to a code when it must', () => {
     // wrong: a bare marker in the Name column. The person who finds one of these
     // in a list should not have to look up which suite made it.
@@ -334,7 +363,9 @@ test.describe('the write endpoint policy @unit', () => {
     // wrong: "this run may write" meaning "any non-GET anywhere on the
     // application". The difference between creating one Brand and issuing a write
     // against Purchase Orders is then a locator mistake.
-    expect(judgeWriteRequest(req(), 'Brand', policy).kind).toBe('allowed');
+    // `create`, not `allowed`: the pinned endpoint is permitted AND is the
+    // request the test came to make, and those are two different questions.
+    expect(judgeWriteRequest(req(), 'Brand', policy).kind).toBe('create');
     const wrong = judgeWriteRequest(
       req({ path: '/admin/api/PurchaseOrder/Create' }),
       'Brand',
@@ -355,16 +386,33 @@ test.describe('the write endpoint policy @unit', () => {
     }
   });
 
-  test('WE3: an unpinned module is OBSERVED, and what to pin is reported', () => {
-    // wrong: refusing outright, which makes the first run impossible; or allowing
-    // silently, which leaves the weaker rule in place forever. Observed is the
-    // one-time state, and it hands back exactly what belongs in the file.
-    const verdict = judgeWriteRequest(req({ path: '/admin/api/Tax/Create' }), 'Tax', policy);
-    expect(verdict.kind).toBe('observed');
-    expect(verdict.kind === 'observed' && verdict.pin).toEqual({
+  test('WE3: the module\'s create is a CREATE, pinned or not — and that is not "allowed"', () => {
+    // wrong: one verdict meaning both "permitted" and "this is the request you
+    // came to make". The write spec counted its create as "anything the policy
+    // did not simply allow", which worked while the modules were UNPINNED. The
+    // moment they were pinned the same request came back allowed, the count went
+    // to zero, and three tests threw "expected exactly ONE create request, saw 0"
+    // — each having created a record, two of them unlogged for it.
+    //
+    // So the fixture is the pair that used to disagree: the same POST, once
+    // against a pinned module and once against an unpinned one. Both are a
+    // create; only the `pinned` flag differs.
+    const unpinned = judgeWriteRequest(req({ path: '/admin/api/Tax/Create' }), 'Tax', policy);
+    expect(unpinned.kind).toBe('create');
+    expect(unpinned.kind === 'create' && unpinned.pinned).toBe(false);
+    expect(unpinned.kind === 'create' && unpinned.pin).toEqual({
       path: '/admin/api/Tax/Create',
       method: 'POST',
     });
+
+    const pinned = judgeWriteRequest(req(), 'Brand', policy);
+    expect(pinned.kind, 'a pinned create is no longer counted as a create').toBe('create');
+    expect(pinned.kind === 'create' && pinned.pinned).toBe(true);
+
+    // §W — and the sign-in is NOT a create, or every run would count one.
+    expect(judgeWriteRequest(req({ path: '/auth/api/Auth/login' }), 'Brand', policy).kind).toBe(
+      'allowed',
+    );
   });
 
   test('WE4: reads and third-party traffic are not writes', () => {

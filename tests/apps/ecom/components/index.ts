@@ -181,18 +181,43 @@ export class Drawer extends Component {
    * half: the probe records "tabs are not structurally identifiable" rather than
    * clicking something it cannot identify.
    */
-  async clickTab(accessibleName: string): Promise<void> {
+  async clickTab(accessibleName: string, declaredTabs: readonly string[] = []): Promise<void> {
     const tab = this.root().first().getByRole('tab', { name: accessibleName }).first();
-    if ((await tab.count()) === 0) {
+    if ((await tab.count()) > 0) {
+      const verdict = mayClickInDialog(accessibleName, { tabSemantics: true });
+      if (!verdict.allowed) throw new Error(verdict.why);
+      await tab.click({ timeout: 5_000 });
+      return;
+    }
+
+    /**
+     * A DECLARED tab, for an application whose tabs carry no role.
+     *
+     * The fallback is deliberately the narrower one: an EXACT match against a
+     * list a human wrote into `config/apps/ecom/forms/<module>.json`, where a
+     * reviewer sees it. Not a pattern — `/config|info/` would match a
+     * `Save Configuration` button — and not a name the test supplies, or the
+     * allowlist would be whatever the caller felt like.
+     */
+    if (!declaredTabs.includes(accessibleName)) {
       throw new Error(
-        `no control with role="tab" named "${accessibleName}" inside this dialog. ` +
-          'A button that merely looks like a tab is refused: its role is what says it ' +
-          'cannot submit, and nothing else does.',
+        `no control with role="tab" named "${accessibleName}" inside this dialog, and the name ` +
+          "is not in the module's declaredTabs. A button that merely looks like a tab is " +
+          'refused: either its role says it cannot submit, or a human has declared it by exact ' +
+          `name in config/apps/ecom/forms/. Declared: ${declaredTabs.join(', ') || '(none)'}.`,
       );
     }
+    const button = this.root()
+      .first()
+      .getByRole('button', { name: accessibleName, exact: true })
+      .first();
+    if ((await button.count()) === 0) {
+      throw new Error(`"${accessibleName}" is declared as a tab but no such button is present`);
+    }
+    // The submit-shaped check still applies: a declaration cannot make `Save` a tab.
     const verdict = mayClickInDialog(accessibleName, { tabSemantics: true });
     if (!verdict.allowed) throw new Error(verdict.why);
-    await tab.click();
+    await button.click({ timeout: 5_000 });
   }
 
   /**

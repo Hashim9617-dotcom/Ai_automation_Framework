@@ -1,30 +1,26 @@
 {
+  "declaredTabs": ["Basic Info", "SEO Config", "AI Config"],
   "schemaVersion": 1,
   "module": "Departments",
   "entity": "Department",
   "dialogTitle": "Create Department",
-  "probedAt": "2026-12-01T06:46:39.396Z",
+  "probedAt": "2026-12-01T11:16:29.979Z",
   "dismissedBy": "cancel",
   "tabs": [
     {
-      "name": null,
-      "visited": true,
-      "why": "the dialog has no role=\"tab\" controls"
-    },
-    {
       "name": "Basic Info",
-      "visited": false,
-      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+      "visited": true,
+      "why": "declared by exact name"
     },
     {
       "name": "SEO Config",
-      "visited": false,
-      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+      "visited": true,
+      "why": "declared by exact name"
     },
     {
       "name": "AI Config",
-      "visited": false,
-      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+      "visited": true,
+      "why": "declared by exact name"
     }
   ],
   "fields": [
@@ -38,7 +34,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p1",
@@ -50,7 +46,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p2",
@@ -62,7 +58,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p3",
@@ -74,7 +70,7 @@
       "hasDefault": true,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p4",
@@ -86,7 +82,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p5",
@@ -98,7 +94,127 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
+    },
+    {
+      "probeId": "p0",
+      "label": "Slug",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. home-kitchen",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "SEO Config"
+    },
+    {
+      "probeId": "p1",
+      "label": "Meta Title",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "e.g. Buy Home & Kitchen Appliances Online",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "SEO Config"
+    },
+    {
+      "probeId": "p2",
+      "label": "Meta Description",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "e.g. Explore top quality kitchenware and appliances at SynergyTek...",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "SEO Config"
+    },
+    {
+      "probeId": "p3",
+      "label": "SEO Keywords (JSON Array)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "[\"home\", \"appliances\", \"kitchen\"]",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "SEO Config"
+    },
+    {
+      "probeId": "p0",
+      "label": "Recommendation Score (0-100)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "number",
+      "placeholder": "e.g. 85",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p1",
+      "label": "Popularity Score (0-100)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "number",
+      "placeholder": "e.g. 90",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p2",
+      "label": "AI Keywords (JSON Array)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "[\"automated-cooking\", \"smart-home\"]",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p3",
+      "label": "Intent Tags (JSON Array)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "[\"renovation\", \"modern-living\"]",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p4",
+      "label": "Embedding Vector (JSON Array)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "[0.15, -0.34, 0.89]",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p5",
+      "label": "Inherited Config (JSON Object)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "{\"theme\": \"light\", \"allowPromo\": true}",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
     }
   ]
 }

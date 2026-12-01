@@ -1,25 +1,21 @@
 {
+  "declaredTabs": ["Basic Info", "AI Config"],
   "schemaVersion": 1,
   "module": "Brands",
   "entity": "Brand",
   "dialogTitle": "Create Brand",
-  "probedAt": "2026-12-01T06:46:49.043Z",
+  "probedAt": "2026-12-01T11:16:41.601Z",
   "dismissedBy": "cancel",
   "tabs": [
     {
-      "name": null,
-      "visited": true,
-      "why": "the dialog has no role=\"tab\" controls"
-    },
-    {
       "name": "Basic Info",
-      "visited": false,
-      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+      "visited": true,
+      "why": "declared by exact name"
     },
     {
       "name": "AI Config",
-      "visited": false,
-      "why": "looks like a tab but carries no role=\"tab\", so it was not clicked. Attributes: {\"role\":null,\"aria-selected\":null,\"aria-controls\":null,\"data-state\":null,\"type\":\"button\"}"
+      "visited": true,
+      "why": "declared by exact name"
     }
   ],
   "fields": [
@@ -33,7 +29,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p1",
@@ -45,7 +41,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p2",
@@ -57,7 +53,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p3",
@@ -69,7 +65,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p4",
@@ -81,7 +77,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
       "probeId": "p5",
@@ -93,10 +89,46 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
-      "probeId": "d6",
+      "probeId": "p0",
+      "label": "Popular For (JSON Object)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "text",
+      "placeholder": "",
+      "hasDefault": true,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p1",
+      "label": "Popular For (JSON Object)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "{\"categories\": [\"Luxury\", \"Organic\"]}",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "p2",
+      "label": "Embedding Vector (JSON Object)",
+      "required": false,
+      "requiredFrom": null,
+      "control": "textarea",
+      "placeholder": "{\"vector\": [0.12, -0.45, 0.78]}",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": null,
+      "tab": "AI Config"
+    },
+    {
+      "probeId": "d9",
       "label": "Brand Type",
       "required": true,
       "requiredFrom": "aria-required",
@@ -105,10 +137,10 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": 4,
-      "tab": null
+      "tab": "Basic Info"
     },
     {
-      "probeId": "d7",
+      "probeId": "d10",
       "label": "Country",
       "required": true,
       "requiredFrom": "aria-required",
@@ -117,7 +149,7 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": 250,
-      "tab": null
+      "tab": "Basic Info"
     }
   ]
 }

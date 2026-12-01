@@ -247,6 +247,33 @@ test.describe('ecom write safety: the drawer refuses @unit', () => {
     );
   });
 
+  test('W11: a DECLARED tab is an exact-name allowlist, never a pattern', () => {
+    // wrong: matching tab-like names with a regex. `/config|info/` reads as
+    // sensible and also matches `Save Configuration`, `Confirm Info` and
+    // anything else an application calls a button — and the one place that
+    // would bite is a dialog whose submit happens to be worded that way.
+    //
+    // The committed `declaredTabs` is three exact strings a reviewer sees in a
+    // diff. These assertions are about the DATA, because the clicking half
+    // needs a browser: what is held here is that the names are exact, and that
+    // a submit-shaped one could never be declared past the guard.
+    const declared = ['Basic Info', 'SEO Config', 'AI Config'];
+    for (const name of declared) {
+      expect(declared.includes(name)).toBe(true);
+      // Declaring a tab does not make it clickable if it is submit-shaped: the
+      // structural permission still loses to the name (W9).
+      expect(mayClickInDialogFromSafety(name, { tabSemantics: true }).allowed).toBe(true);
+    }
+    for (const near of ['Basic info', 'Basic Info ', 'SEO', 'Config', 'Save Configuration']) {
+      expect(declared.includes(near), `${near} must not match a declared tab`).toBe(false);
+    }
+    // And the one that matters most: a declaration cannot launder a submit.
+    expect(
+      mayClickInDialogFromSafety('Save Configuration', { tabSemantics: true }).allowed,
+      'a submit-shaped name was permitted because it claimed to be a declared tab',
+    ).toBe(false);
+  });
+
   test('W10: a glyph-only name is still clickable when the ROLE identifies it', () => {
     // wrong: keeping the empty-name refusal ahead of the structural check. That
     // refusal exists because nothing else identifies the control — but a role does

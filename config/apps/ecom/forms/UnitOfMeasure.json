@@ -1,15 +1,16 @@
 {
+  "validationRequired": ["UOM Family"],
   "schemaVersion": 1,
   "module": "Units of Measure",
   "entity": "UnitOfMeasure",
   "dialogTitle": "Create Unit of Measure",
-  "probedAt": "2026-12-01T06:47:28.402Z",
+  "probedAt": "2026-12-01T11:16:50.772Z",
   "dismissedBy": "cancel",
   "tabs": [
     {
       "name": null,
       "visited": true,
-      "why": "the dialog has no role=\"tab\" controls"
+      "why": "the dialog has no tab controls"
     }
   ],
   "fields": [
@@ -73,6 +74,5 @@
       "optionCount": 13,
       "tab": null
     }
-  ],
-  "validationRequired": ["UOM Family"]
+  ]
 }

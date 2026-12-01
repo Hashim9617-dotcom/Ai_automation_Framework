@@ -1,15 +1,16 @@
 {
+  "validationRequired": ["Payment Term Type", "Due Date Rule"],
   "schemaVersion": 1,
   "module": "Payment Terms",
   "entity": "PaymentTerms",
   "dialogTitle": "Create Payment Terms",
-  "probedAt": "2026-12-01T06:47:41.295Z",
+  "probedAt": "2026-12-01T11:16:55.306Z",
   "dismissedBy": "cancel",
   "tabs": [
     {
       "name": null,
       "visited": true,
-      "why": "the dialog has no role=\"tab\" controls"
+      "why": "the dialog has no tab controls"
     }
   ],
   "fields": [
@@ -85,6 +86,5 @@
       "optionCount": 5,
       "tab": null
     }
-  ],
-  "validationRequired": ["Payment Term Type", "Due Date Rule"]
+  ]
 }

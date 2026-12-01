@@ -105,12 +105,58 @@ export function autoName(
  */
 export const AUTO_NUMBER = '1';
 
+/**
+ * A NUMBER THAT IS UNIQUE PER RUN, because some numeric fields must be.
+ *
+ * `AUTO_NUMBER` was a constant `1`, with a comment saying uniqueness is carried
+ * by the code and the name. The application disagreed, in as many words:
+ *
+ *     400 — Property 'DisplayOrder' value '1' already exists.
+ *           This field must be unique.
+ *
+ * So the run tag — six hex characters, already unique per run — is read as a
+ * number and bounded. `parseInt(tag, 16)` spans 0…16.7M, which is wider than a
+ * display-order field is likely to accept, so it is reduced modulo a bound that
+ * leaves room above whatever a human has entered by hand.
+ *
+ * It stays DERIVED from the run tag rather than random: a record found later
+ * with display order 44718 can be traced back to the run that made it, which a
+ * random number could not do.
+ */
+export const AUTO_NUMBER_MAX = 90_000;
+
+export function autoNumber(runTag: string): string {
+  const parsed = Number.parseInt(runTag, 16);
+  if (!Number.isFinite(parsed)) return AUTO_NUMBER;
+  // 10_000 upwards, so it never collides with the small hand-entered values a
+  // real list is full of, and never exceeds a five-digit field.
+  return String(10_000 + (parsed % (AUTO_NUMBER_MAX - 10_000)));
+}
+
 /** One record this run created, as the ledger remembers it. */
 export interface CreatedRecord {
   module: string;
   entity: string;
-  /** The AUTO code typed into the code field. */
+  /**
+   * The AUTO code AS THE APPLICATION STORED IT — what to search for.
+   *
+   * Not always what was typed. Units of Measure stores `AUTO202612019564bb` for
+   * a code typed as `AUTO-20261201-9564bb`; Payment Terms keeps the hyphens. A
+   * ledger holding the typed value would send somebody looking for a string the
+   * application does not have.
+   */
   code: string;
+  /** What was typed, recorded only when the application changed it. */
+  typedCode?: string;
+  /**
+   * Written straight from the network record, before anything judged it.
+   *
+   * A provisional entry carries the TYPED code and `verifiedInGrid: false`,
+   * because at that moment neither is known. It exists so that a record which
+   * reached the application is in the ledger even if the test then throws —
+   * which has now happened twice, for two different reasons.
+   */
+  provisional?: boolean;
   /** The AUTO name typed into the name field. */
   name: string;
   /** The id the application returned, when it returned one. `null` otherwise. */

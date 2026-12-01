@@ -22,10 +22,24 @@ export interface WriteEndpointPolicy {
 }
 
 export type WriteVerdict =
-  /** Permitted, and why — for the record, not for the log only. */
+  /**
+   * THIS IS THE MODULE'S CREATE — the request the test came to make.
+   *
+   * Separated from `allowed` on 2026-12-01, after pinning the endpoints broke
+   * the counting. The write spec identified its create as "any non-GET the
+   * policy did NOT simply allow", which worked while the modules were
+   * unpinned and returned `observed`. The moment they were pinned the same
+   * request came back `allowed`, the count went to zero, and three tests threw
+   * "expected exactly ONE create request, saw 0" — having each created a
+   * record. Two of them went unlogged for it.
+   *
+   * A verdict that means "permitted" and a verdict that means "this is the
+   * thing you are counting" are two different questions, and one value cannot
+   * answer both.
+   */
+  | { kind: 'create'; pinned: boolean; pin: { path: string; method: string } }
+  /** Permitted and NOT the create: a read, a third party, the sign-in. */
   | { kind: 'allowed'; why: string }
-  /** Permitted because nothing is pinned yet, and this is what to pin. */
-  | { kind: 'observed'; pin: { path: string; method: string } }
   /** Not permitted. The test fails. */
   | { kind: 'refused'; why: string };
 
@@ -111,7 +125,7 @@ export function judgeWriteRequest(
 
   const pinned = policy.modules[entity];
   if (!pinned) {
-    return { kind: 'observed', pin: { path: request.path, method } };
+    return { kind: 'create', pinned: false, pin: { path: request.path, method } };
   }
   if (pinned.path !== request.path || pinned.method.toUpperCase() !== method) {
     return {
@@ -123,5 +137,5 @@ export function judgeWriteRequest(
         'reason this is pinned rather than merely allowed.',
     };
   }
-  return { kind: 'allowed', why: `the pinned create endpoint for ${entity}` };
+  return { kind: 'create', pinned: true, pin: { path: request.path, method } };
 }
