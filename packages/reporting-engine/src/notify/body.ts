@@ -448,6 +448,62 @@ export function guardScopeOf(run: Run): string | null {
   return null;
 }
 
+/** A create the application REFUSED, as the suite annotated it. */
+export interface RefusedCreate {
+  module: string;
+  said: string;
+}
+
+/**
+ * CREATES THE APPLICATION REFUSED, read from annotations.
+ *
+ * A write run's failures are not interchangeable with a read-only run's: "the
+ * create was refused and here is what the server said" is a sentence somebody
+ * can act on, and it is the difference between a QA chasing the suite and a QA
+ * chasing the application. Found by reading the annotation the write spec
+ * writes, for the same reason the known findings are: the spec that met the
+ * refusal is the only thing that knows what it was told.
+ */
+export function refusedCreates(run: Run): RefusedCreate[] {
+  const out: RefusedCreate[] = [];
+  for (const result of run.results) {
+    for (const note of result.annotations ?? []) {
+      if (note.type !== 'create-refused' || typeof note.description !== 'string') continue;
+      const [module, ...rest] = note.description.split(':');
+      out.push({ module: (module ?? '').trim(), said: rest.join(':').trim() });
+    }
+  }
+  return out;
+}
+
+/**
+ * THE ONE NUMBER A WRITE RUN IS JUDGED ON.
+ *
+ * Every created record must be in the ledger and there must be no duplicates.
+ * A run that created three records and logged three is fine; one that created
+ * three and logged two has left a record in a customer's database that no
+ * artifact mentions, which has happened twice and both times was invisible in
+ * the report.
+ *
+ * Counted from the records themselves rather than from a reconciler verdict
+ * carried through three layers: a provisional entry that SURVIVED is exactly a
+ * record whose confirmation never happened, and two rows for one code is a
+ * duplicate. Both are facts about the ledger the mail already has.
+ */
+export function unaccountedRecords(run: Run): number {
+  const records = run.createdRecords ?? [];
+  const seen = new Map<string, number>();
+  for (const record of records) {
+    const key = `${record.entity}|${record.code}`;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  const duplicates = [...seen.values()].filter((count) => count > 1).length;
+  const unconfirmed = records.filter(
+    (record) => record.provisional === true || record.verifiedInGrid !== true,
+  ).length;
+  return duplicates + unconfirmed;
+}
+
 export interface ReportEmailInput {
   run: Run;
   /** The application slug. Passed in from the resolved target, never inferred here. */
@@ -805,6 +861,62 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
     }
   </td></tr>`;
 
+  /**
+   * ---- (e3) RECORDS CREATED — only for a run that created any ----
+   *
+   * Absent from every read-only run, which is almost all of them. A section
+   * reading "Records created: 0" on a suite that cannot create anything is
+   * furniture; one that appears only when records exist is a signal.
+   */
+  const created = run.createdRecords ?? [];
+  const refused = refusedCreates(run);
+  const unaccounted = unaccountedRecords(run);
+  const writeBlock =
+    created.length === 0 && refused.length === 0
+      ? ''
+      : `<tr><td style="padding:22px 24px 0">
+    <div style="${FONT};font-size:15px;font-weight:700;color:#1f2328">Records created (${created.length})</div>
+    <div style="${FONT};font-size:12px;color:#5b6370;padding-bottom:6px">
+      This run wrote to the application. Nothing deletes these — removing them is a separate, approved step.
+    </div>
+    ${
+      created.length > 0
+        ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;border:1px solid #e3e5e8">
+      <thead><tr bgcolor="#fafbfc">
+        <th style="${HEAD}">Module</th>
+        <th style="${HEAD}">Code</th>
+        <th style="${HEAD}">Found in grid</th>
+        <th style="${HEAD}">Reconciliation</th>
+      </tr></thead>
+      <tbody>${created
+        .map(
+          (record) => `<tr>
+        <td style="${CELL}">${escapeHtml(record.module)}</td>
+        <td style="${CELL};font-family:Consolas,Courier New,monospace">${escapeHtml(record.code)}</td>
+        <td style="${CELL}${record.verifiedInGrid ? '' : ';color:#a21b1b;font-weight:700'}">${record.verifiedInGrid ? 'yes' : 'NO'}</td>
+        <td style="${CELL}${record.provisional ? ';color:#a21b1b;font-weight:700' : ''}">${record.provisional ? 'UNCONFIRMED — written from the network record only' : 'matched'}</td>
+      </tr>`,
+        )
+        .join('')}</tbody>
+    </table>`
+        : ''
+    }
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" bgcolor="${unaccounted === 0 ? '#f6f8fa' : '#fdecec'}" style="border:1px solid #e3e5e8;margin-top:8px">
+      <tr><td style="${FONT};font-size:13px;color:#1f2328;padding:10px 14px">
+        <strong>Unlogged or duplicate records: ${unaccounted}</strong>
+        ${unaccounted === 0 ? ' — every record this run created is in the list above.' : ' — a record exists that this run did not account for. It has to be found by hand.'}
+      </td></tr>
+    </table>
+    ${
+      refused.length > 0
+        ? `<div style="${FONT};font-size:13px;color:#1f2328;padding-top:10px">
+      <strong>Refused by the application (${refused.length})</strong><br />
+      ${refused.map((entry) => `${escapeHtml(entry.module)}: <span style="color:#a21b1b">${escapeHtml(entry.said)}</span>`).join('<br />')}
+    </div>`
+        : ''
+    }
+  </td></tr>`;
+
   // ---- (f) the safety line ----
   const reLogins = reLoginCount(run);
   const knownFindings = knownFindingCounts(run);
@@ -927,6 +1039,8 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
   ${httpBlock}
 
   ${endpointBlock}
+
+  ${writeBlock}
 
   ${safetyBlock}
 
@@ -1107,6 +1221,31 @@ export function renderReportEmailText(input: ReportEmailInput): string {
     out.push('same as a run that called nothing.');
   }
   out.push('');
+
+  // (e3) records created — only when this run wrote something
+  const createdRows = run.createdRecords ?? [];
+  const refusedRows = refusedCreates(run);
+  if (createdRows.length > 0 || refusedRows.length > 0) {
+    out.push(`RECORDS CREATED (${createdRows.length})`);
+    out.push('Nothing deletes these — removing them is a separate, approved step.');
+    for (const record of createdRows) {
+      out.push(
+        `  ${record.module}: ${record.code} — grid ${record.verifiedInGrid ? 'yes' : 'NO'}` +
+          `${record.provisional ? ' — UNCONFIRMED, written from the network record only' : ' — matched'}`,
+      );
+    }
+    const count = unaccountedRecords(run);
+    out.push(
+      `Unlogged or duplicate records: ${count}` +
+        (count === 0
+          ? ' — every record this run created is in the list above.'
+          : ' — a record exists that this run did not account for.'),
+    );
+    for (const entry of refusedRows) {
+      out.push(`  REFUSED ${entry.module}: ${entry.said}`);
+    }
+    out.push('');
+  }
 
   // (f) safety
   out.push('SAFETY');
