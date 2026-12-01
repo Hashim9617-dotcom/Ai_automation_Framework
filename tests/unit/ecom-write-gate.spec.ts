@@ -16,6 +16,7 @@ import { judgeWriteRequest, type WriteEndpointPolicy } from '../apps/ecom/write-
 import {
   AUTO_NUMBER,
   AUTO_NUMBER_MAX,
+  AUTO_NUMBER_MIN,
   autoDateStamp,
   autoMarker,
   autoName,
@@ -323,9 +324,10 @@ test.describe('AUTO test data @unit', () => {
     expect(a).not.toBe(b);
     for (const value of [a, b]) {
       const n = Number(value);
-      // Above anything a human types by hand, and inside five digits.
-      expect(n).toBeGreaterThanOrEqual(10_000);
-      expect(n).toBeLessThan(AUTO_NUMBER_MAX);
+      // Above the small values a hand-maintained list is full of...
+      expect(n).toBeGreaterThanOrEqual(AUTO_NUMBER_MIN);
+      // ...and inside what the application said it accepts.
+      expect(n).toBeLessThanOrEqual(AUTO_NUMBER_MAX);
     }
     // Same tag, same number — it is derived, so a re-read of a ledger entry
     // reproduces it rather than inventing a new one.
@@ -333,6 +335,30 @@ test.describe('AUTO test data @unit', () => {
     // A tag that is not hex degrades to the old constant rather than NaN, which
     // would be typed into the field as the literal text "NaN".
     expect(autoNumber('zzzzzz')).toBe(AUTO_NUMBER);
+  });
+
+  test("AD5: the FIELD's own max wins over any assumption about the data", () => {
+    // wrong: picking a range by reasoning about what values a human would have
+    // entered. That is what the previous version did — 10,000 upwards, to stay
+    // clear of small hand-entered numbers — and the application answered:
+    //
+    //     400 — Property 'DisplayOrder' must be <= 9999.
+    //
+    // The field knew its own bound the whole time. So `max` is read off the
+    // element and respected, and the constant is only the fallback for a field
+    // that declares none.
+    for (const max of [9_999, 5_000, 1_500]) {
+      const n = Number(autoNumber('9564bb', max));
+      expect(n, `max=${max}`).toBeLessThanOrEqual(max);
+      expect(n, `max=${max}`).toBeGreaterThanOrEqual(AUTO_NUMBER_MIN);
+    }
+    // A field too narrow to reach the floor still gets a SUBMITTABLE value:
+    // uniqueness is lost and nothing pretends otherwise, but a value outside
+    // the bound cannot be submitted at all.
+    expect(Number(autoNumber('9564bb', 99))).toBeLessThanOrEqual(99);
+    expect(Number(autoNumber('9564bb', 99))).toBeGreaterThan(0);
+    // No max declared falls back to what the application told us.
+    expect(Number(autoNumber('9564bb', null))).toBeLessThanOrEqual(AUTO_NUMBER_MAX);
   });
 
   test('AD3: a NAME says what it is, and falls back to a code when it must', () => {

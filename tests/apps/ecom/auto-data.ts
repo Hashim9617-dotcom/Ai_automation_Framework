@@ -123,14 +123,36 @@ export const AUTO_NUMBER = '1';
  * with display order 44718 can be traced back to the run that made it, which a
  * random number could not do.
  */
-export const AUTO_NUMBER_MAX = 90_000;
+/**
+ * The widest value to use when a field declares no maximum of its own.
+ *
+ * 9999 because the application said so, in as many words, after the first
+ * attempt at uniqueness overshot:
+ *
+ *     400 — Property 'DisplayOrder' must be <= 9999.
+ *
+ * The previous version started at 10,000 to stay clear of hand-entered values
+ * — which was reasoning about the data instead of asking the field, and the
+ * field had a bound the reasoning could not see. `autoNumber` now takes the
+ * element's own `max` when it declares one, and falls back to this.
+ */
+export const AUTO_NUMBER_MAX = 9_999;
 
-export function autoNumber(runTag: string): string {
+/** The floor: above the small values a hand-maintained list is full of. */
+export const AUTO_NUMBER_MIN = 1_000;
+
+export function autoNumber(runTag: string, max: number | null = null): string {
   const parsed = Number.parseInt(runTag, 16);
   if (!Number.isFinite(parsed)) return AUTO_NUMBER;
-  // 10_000 upwards, so it never collides with the small hand-entered values a
-  // real list is full of, and never exceeds a five-digit field.
-  return String(10_000 + (parsed % (AUTO_NUMBER_MAX - 10_000)));
+
+  const ceiling = max !== null && max > 0 ? max : AUTO_NUMBER_MAX;
+  // A field too narrow to hold a value above the floor gets the widest it can
+  // take. Uniqueness is then not guaranteed and nothing pretends otherwise —
+  // but a value inside the bound is the only one that can be submitted at all.
+  if (ceiling <= AUTO_NUMBER_MIN) return String(Math.max(1, Math.floor(ceiling)));
+
+  const span = ceiling - AUTO_NUMBER_MIN + 1;
+  return String(AUTO_NUMBER_MIN + (parsed % span));
 }
 
 /** One record this run created, as the ledger remembers it. */

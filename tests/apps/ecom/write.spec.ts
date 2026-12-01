@@ -80,9 +80,18 @@ async function fillField(
   const maxLength = max === null ? null : Number(max);
 
   if (field.control === 'number') {
-    // Derived from the run tag, not a constant: the application rejected a
-    // create with `Property 'DisplayOrder' value '1' already exists`.
-    const value = autoNumber(runTag);
+    /**
+     * Derived from the run tag, and BOUNDED BY THE FIELD'S OWN `max`.
+     *
+     * Two refusals taught this one line. First
+     * `Property 'DisplayOrder' value '1' already exists`, because a constant
+     * collides; then `Property 'DisplayOrder' must be <= 9999`, because the
+     * replacement reasoned about what values a human would have entered
+     * instead of asking the field what it accepts. The field knew.
+     */
+    const rawMax = await element.getAttribute('max');
+    const max = rawMax === null ? null : Number(rawMax);
+    const value = autoNumber(runTag, Number.isFinite(max) ? max : null);
     await element.fill(value);
     return value;
   }
