@@ -286,6 +286,167 @@ test.describe('the report email body @unit', () => {
     expect(renderReportEmailHtml(inputOf(small))).not.toContain('more in api-calls.csv');
   });
 
+  test('B24: a write run lists what it CREATED, with the code as stored', () => {
+    // wrong: a report with no section for the thing a write run exists to do.
+    // Three runs created records and the mail said nothing about any of them —
+    // the counts, the HTTP table and the drift block are all about reading.
+    const run = runOf([resultOf({ id: 'a', title: 'Brands › BRAND-003 create' })]);
+    run.createdRecords = [
+      {
+        module: 'Brands',
+        entity: 'Brand',
+        code: 'AUTO-20261201-8d7f03',
+        name: 'AUTO-20261201-8d7f03 Brand',
+        createdId: null,
+        endpoint: '/template/api/Dynamic/ByName/ECommerceERP/Brand',
+        status: 200,
+        verifiedInGrid: true,
+        at: '2026-12-02T09:00:00.000Z',
+      },
+      {
+        // The code AS STORED. Units of Measure strips the hyphens a test typed,
+        // and a mail printing the typed value sends somebody looking for a
+        // string the application does not have.
+        module: 'Units of Measure',
+        entity: 'UnitOfMeasure',
+        code: 'AUTO20261201de0388',
+        typedCode: 'AUTO-20261201-de0388',
+        name: 'AUTO-20261201-de0388 UnitOfMeasure',
+        createdId: null,
+        endpoint: '/template/api/Dynamic/ByName/ECommerceERP/UnitOfMeasure',
+        status: 200,
+        verifiedInGrid: true,
+        at: '2026-12-02T09:01:00.000Z',
+      },
+    ];
+
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('Records created (2)');
+    expect(html).toContain('AUTO-20261201-8d7f03');
+    expect(html).toContain('AUTO20261201de0388');
+    expect(html).toContain('Unlogged or duplicate records: 0');
+    expect(html).toContain('matched');
+    // Nothing deletes these, and the mail says so where the list is.
+    expect(html).toContain('separate, approved step');
+
+    const text = renderReportEmailText(inputOf(run));
+    expect(text).toContain('RECORDS CREATED (2)');
+    expect(text).toContain('AUTO20261201de0388');
+    expect(text).toContain('Unlogged or duplicate records: 0');
+  });
+
+  test('B25: an UNCONFIRMED record is called out, not listed like the rest', () => {
+    // wrong: rendering every row the same. A provisional entry that SURVIVED is
+    // a record whose confirmation never happened — the exact state that twice
+    // left a record in a customer's database with no artifact mentioning it —
+    // and in a list of green rows it is the one nobody would look at twice.
+    //
+    // The fixture discriminates on the single field that differs from B24's
+    // first row: everything else is identical.
+    const run = runOf([resultOf({ id: 'a', title: 'Units of Measure › UOM-003 create' })]);
+    run.createdRecords = [
+      {
+        module: 'Units of Measure',
+        entity: 'UnitOfMeasure',
+        code: 'AUTO-20261201-de0388',
+        name: 'AUTO-20261201-de0388 UnitOfMeasure',
+        createdId: null,
+        endpoint: '/template/api/Dynamic/ByName/ECommerceERP/UnitOfMeasure',
+        status: 200,
+        verifiedInGrid: false,
+        provisional: true,
+        at: '2026-12-02T09:01:00.000Z',
+      },
+    ];
+
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('UNCONFIRMED');
+    expect(html).toContain('written from the network record only');
+    // Red, and the word too — colour is never the only signal in this mail.
+    expect(html).toContain('#a21b1b');
+    // And it COUNTS: a record nobody confirmed is a record nobody accounted for.
+    expect(html).toContain('Unlogged or duplicate records: 1');
+    expect(html).toContain('found by hand');
+    expect(renderReportEmailText(inputOf(run))).toContain('UNCONFIRMED');
+  });
+
+  test('B26: a DUPLICATE counts too, and the count is read off the ledger', () => {
+    // wrong: carrying a reconciler verdict down through three layers to print
+    // one number. The ledger the mail already holds says it: two rows for one
+    // code IS a duplicate, whatever anything upstream concluded. That also makes
+    // the number true for a run whose reconciler never got to run — which has
+    // happened, and is when it matters most.
+    const base = {
+      module: 'Payment Terms',
+      entity: 'PaymentTerms',
+      name: 'n',
+      createdId: null,
+      endpoint: '/x',
+      status: 200,
+      verifiedInGrid: true,
+      at: '2026-12-02T09:00:00.000Z',
+    };
+    const run = runOf([resultOf({ id: 'a', title: 'Payment Terms › PTERM-003 create' })]);
+    run.createdRecords = [
+      { ...base, code: 'AUTO-1' },
+      { ...base, code: 'AUTO-1' },
+    ];
+    expect(renderReportEmailHtml(inputOf(run))).toContain('Unlogged or duplicate records: 1');
+
+    // §W — two DIFFERENT codes are two records, not a duplicate, or the count
+    // would flag every run that created more than one thing.
+    const two = runOf([resultOf({ id: 'a', title: 'Payment Terms › PTERM-003 create' })]);
+    two.createdRecords = [
+      { ...base, code: 'AUTO-1' },
+      { ...base, code: 'AUTO-2' },
+    ];
+    expect(renderReportEmailHtml(inputOf(two))).toContain('Unlogged or duplicate records: 0');
+  });
+
+  test("B27: a REFUSED create is listed with the server's own message", () => {
+    // wrong: "2 failed" and nothing else. The server said exactly what was
+    // wrong — `Property 'DisplayOrder' value '1' already exists` — and that
+    // sentence is the difference between a QA chasing the suite and a QA
+    // chasing the application. It is also what revealed that two modules'
+    // failures were the same bug.
+    const run = runOf([
+      resultOf({
+        id: 'a',
+        title: 'Departments › DEPT-003 create',
+        annotations: [
+          {
+            type: 'create-refused',
+            description:
+              "Departments: 400 — Property 'DisplayOrder' value '1' already exists. " +
+              'This field must be unique.',
+          },
+        ],
+      }),
+    ]);
+
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('Refused by the application (1)');
+    expect(html).toContain('Departments');
+    expect(html).toContain('DisplayOrder');
+    // The section appears for a run that created NOTHING but was refused —
+    // otherwise the one run that most needs explaining would show no section.
+    expect(html).toContain('Records created (0)');
+    expect(renderReportEmailText(inputOf(run))).toContain('REFUSED Departments');
+  });
+
+  test('B28: a READ-ONLY run shows no such section at all', () => {
+    // wrong: a section reading "Records created: 0" on every smoke run. Sixty-six
+    // read-only tests cannot create anything, so the line would be furniture —
+    // and furniture is what a reader learns to skip, including on the day it
+    // says something. It appears only when a run wrote or was refused.
+    const clean = runOf([resultOf({ id: 'a', title: 'Brands › BRAND-001 list loads' })]);
+    expect(renderReportEmailHtml(inputOf(clean))).not.toContain('Records created');
+    expect(renderReportEmailText(inputOf(clean))).not.toContain('RECORDS CREATED');
+    // And `createdRecords` ABSENT is the normal read-only state, not an empty
+    // array — the two are different and only one of them is a write run.
+    expect(clean.createdRecords).toBeUndefined();
+  });
+
   test('B20: ABSENT endpoint records are not rendered as "no traffic"', () => {
     // wrong: an empty table, which says the run called nothing. A run with no
     // instrumented test has no endpoint record at all, and the three states — not

@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.4.1",
-  "commit": "af276985f0791350b7472f72484414a92cb8a588",
-  "generatedAt": "2026-12-01T13:27:57.096Z",
+  "commit": "14017ea2f04b8b9e9bfc42987c969cbaa898ee00",
+  "generatedAt": "2026-12-01T16:43:50.937Z",
   "lockedPrefixes": [
     ".claude",
     ".cursor",
@@ -384,7 +384,7 @@
     "tests/unit/no-unscrubbed-spawn.spec.ts": "573114b7dee35259eb4c1a005b4e0e3779c76f8ea4650ce77751bbf09589ce2b",
     "tests/unit/no-workbooks.spec.ts": "9c06477d75a52330599315ddc01a3c293ced43fff4bf09073ec3f7a2d4d65f41",
     "tests/unit/normalize-accessible-name.spec.ts": "ffe72bb1d4c3dccd24d550b018def3db3fa9aacb1d6a7fe81f8ebea1c140044c",
-    "tests/unit/notify-body.spec.ts": "136095ee81a11a1205cd59cebcd9f6039e644045023848f5657d59cab5817574",
+    "tests/unit/notify-body.spec.ts": "00b99b09b4b8ec91d7c5c2d82fa6b6041842ac5d3b10af7711e3363e9b3f3092",
     "tests/unit/notify-config-override.spec.ts": "e719cde7de9ace14ef07cf5255f664daebc6657e71e455fead63cdd364150377",
     "tests/unit/notify-config.spec.ts": "8079827d243ac28e9379ba91de4007be7c3857df3d91c8bc91d585f927b8cf67",
     "tests/unit/notify-drop.spec.ts": "d1de6409c35fa6693c6569952a58e71ad70de6f16ea32919c11c4099461696f3",
