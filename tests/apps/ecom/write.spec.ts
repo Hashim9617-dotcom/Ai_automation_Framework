@@ -15,6 +15,7 @@ import { recordCreated } from './created-ledger';
 import { describeApiError, extractApiErrorMessages } from './api-error';
 import { judgeWriteRequest, loadWriteEndpoints } from './write-endpoints';
 import { reconcile, reconcileMessage } from './reconcile';
+import { escapedMessage } from './rehearsal';
 
 /**
  * THE FIRST WRITES THIS SUITE HAS EVER MADE.
@@ -222,7 +223,7 @@ test.describe('Ecom master create @ecom @write', () => {
       // came for. This asserts BOTH halves independently — the create returned
       // 2xx on the wire, and the grid finds the exact code afterwards — because
       // either alone has been enough to report a success that was not one.
-      const session = writePermit(probe.entity, testInfo.tags);
+      const session = await writePermit(probe.entity, testInfo.tags);
       const policy = loadWriteEndpoints();
 
       const module = new ModulePage(page, probe.entity);
@@ -239,8 +240,19 @@ test.describe('Ecom master create @ecom @write', () => {
         `${probe.module}: a required field is on a panel this test does not open`,
       ).toEqual([]);
 
+      /**
+       * A field the application says must be UNIQUE is filled even when it is
+       * optional — its default is the collision.
+       */
+      const mustBeUnique = (field: ProbedField): boolean =>
+        (spec.uniqueFields ?? []).some(
+          (name) =>
+            name.replace(/[^a-z0-9]/gi, '').toLowerCase() ===
+            field.label.replace(/[^a-z0-9]/gi, '').toLowerCase(),
+        );
+
       for (const field of visibleFields(spec)) {
-        if (!field.required) continue;
+        if (!field.required && !mustBeUnique(field)) continue;
         if (field.control === 'custom-dropdown') {
           // Located by LABEL and picked by POSITION — the option's text is a
           // customer's reference data and never enters this test.
@@ -291,6 +303,42 @@ test.describe('Ecom master create @ecom @write', () => {
       });
 
       // ---- what went on the wire, judged against the pinned policy ----
+      /**
+       * IN A REHEARSAL, NOTHING MAY HAVE LEFT THE BROWSER — measured, not assumed.
+       *
+       * Two independent checks, because they fail differently. The interceptor's
+       * own log says what it ABORTED, which names a request nobody predicted;
+       * the network record says what the page actually sent, which is the claim
+       * a reader cares about. A fulfilled route never reaches the recorder, so a
+       * clean record here really does mean nothing travelled.
+       */
+      if (session.rehearsal !== 'off') {
+        const log = session.rehearsalLog!;
+        // Anything the interceptor did not recognise was ABORTED, and any entry
+        // here is a request that would have reached the application for real.
+        expect(log.aborted, escapedMessage(probe.entity, log)).toEqual([]);
+        expect(
+          log.fulfilled.length,
+          `${probe.module}: the rehearsal expected exactly one intercepted create`,
+        ).toBe(1);
+        /**
+         * AND NOTHING WAS CONTINUED, which is the claim that matters.
+         *
+         * A fulfilled route still fires a `response` event, so the recorder sees
+         * the create and the count is 1 — it did not leave the browser, but the
+         * recorder cannot know that. What CAN be shown is that every non-GET the
+         * page made was accounted for by the interceptor: the handler has three
+         * branches and the only one that reaches the network is for reads.
+         */
+        const nonGet = network.requests.slice(before).filter((r) => r.method !== 'GET');
+        expect(
+          nonGet.length,
+          `${probe.module}: ${nonGet.length} non-GET request(s) were seen and the interceptor ` +
+            `accounted for ${log.fulfilled.length + log.aborted.length} — the difference is a ` +
+            'request that went to the server',
+        ).toBe(log.fulfilled.length + log.aborted.length);
+      }
+
       const sent = network.requests.slice(before).filter((r) => r.method !== 'GET');
 
       /**
@@ -499,6 +547,50 @@ test.describe('Ecom master create @ecom @write', () => {
        * second submit, fewer is a create that did not land or a lookup that
        * cannot see it.
        */
+      /**
+       * IN A REHEARSAL, THE GRID CANNOT HOLD THE RECORD — and saying so is the
+       * point rather than an excuse.
+       *
+       * Nothing reached the server, so a lookup must fail, and the reconciler
+       * must report `in-ledger-not-in-grid`. That IS the expected verdict here,
+       * and asserting it is what proves the reconciler ran at all: a rehearsal
+       * that quietly skipped reconciliation would be exactly the kind of green
+       * that cost three real records.
+       */
+      if (session.rehearsal !== 'off') {
+        expect(
+          verified,
+          `${probe.module}: the grid found a record during a REHEARSAL — nothing was supposed ` +
+            'to reach the server, so either the interception failed or this is stale data',
+        ).toBe(false);
+        const dryRun = reconcile(
+          [
+            {
+              module: probe.module,
+              entity: probe.entity,
+              runTag: session.runTag,
+              found: rowsWithTag.length,
+              codes: [],
+            },
+          ],
+          [record],
+          1,
+        );
+        expect(
+          dryRun.problems.map((p) => p.kind),
+          `${probe.module}: the reconciler did not report the rehearsal's missing record`,
+        ).toEqual(['in-ledger-not-in-grid']);
+        testInfo.annotations.push({
+          type: 'rehearsal',
+          description:
+            `${probe.module}: ledger 1, submits ${session.spent().length}, ` +
+            `fulfilled ${session.rehearsalLog?.fulfilled.length ?? 0}, ` +
+            `aborted ${session.rehearsalLog?.aborted.length ?? 0} — ` +
+            'grid miss is EXPECTED in a rehearsal',
+        });
+        return;
+      }
+
       const reconciliation = reconcile(
         [
           {
@@ -557,7 +649,7 @@ test.describe('Ecom master create validation @ecom @write', () => {
       // this field entirely — the discriminating-fixture failure. Every other
       // required field is filled, so the only thing missing is the one named in
       // the title.
-      const session = writePermit(probe.entity, testInfo.tags);
+      const session = await writePermit(probe.entity, testInfo.tags);
 
       const module = new ModulePage(page, probe.entity);
       await module.open();

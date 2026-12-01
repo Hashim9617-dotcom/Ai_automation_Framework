@@ -14,7 +14,18 @@
     }
   ],
   "//observed": "All three were observed on 2026-12-01 in the first real write run, and all three answered a POST — Category with 400, the other two with 200. They are pinned from what the application DID, not from a route table: a path somebody read off a swagger page is a claim about the application, and this file's whole job is to refuse a write that goes anywhere the suite has not already watched it go.",
+  "//department": "Department's create goes to /ById/<guid> rather than /ByName/<app>/<Entity>. The GUID identifies the ENTITY TYPE, not a record — the same value appeared in the runs of 2026-12-01 and 2026-12-02 — so it is pinned as observed. If it ever changes, a rehearsal aborts the request and names it, which is how this one was found.",
   "modules": {
+    "Department": {
+      "path": "/template/api/Dynamic/ById/f9dd2601-516c-480c-9ae4-ee86b346666f",
+      "method": "POST",
+      "observedOn": "2026-12-02"
+    },
+    "Brand": {
+      "path": "/template/api/Dynamic/ByName/ECommerceERP/Brand",
+      "method": "POST",
+      "observedOn": "2026-12-02"
+    },
     "Category": {
       "path": "/template/api/Dynamic/ByName/ECommerceERP/Category",
       "method": "POST",

@@ -286,6 +286,16 @@ export interface CreatedRecordEntry {
   status: number | null;
   /** Whether an exact search of the grid found it afterwards. */
   verifiedInGrid: boolean;
+  /**
+   * Written straight from the network record, before anything judged it.
+   *
+   * A provisional row that SURVIVES into the report is the interesting case:
+   * it means the test threw between the create landing and the record being
+   * confirmed, so somebody has to go and look.
+   */
+  provisional?: boolean;
+  /** What was typed, when the application stored something else. */
+  typedCode?: string;
   at: string;
 }
 

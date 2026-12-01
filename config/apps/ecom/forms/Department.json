@@ -216,5 +216,6 @@
       "optionCount": null,
       "tab": "AI Config"
     }
-  ]
+  ],
+  "uniqueFields": ["Display Order"]
 }

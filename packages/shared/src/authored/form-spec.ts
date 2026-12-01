@@ -105,6 +105,27 @@ export interface FormSpec {
    * instrument rather than about the form.
    */
   validationRequired?: string[];
+  /**
+   * FIELDS THE APPLICATION SAYS MUST BE UNIQUE, from its own refusals.
+   *
+   * Measured 2026-12-02, after the rehearsal let a real run get far enough to
+   * ask. Departments and Categories both answered:
+   *
+   *     400 — Property 'DisplayOrder' value '1' already exists.
+   *           This field must be unique.
+   *
+   * `Display Order` is NOT required and arrives with a default of `1`, so the
+   * fill loop — which fills required fields — skipped it and submitted the
+   * default. It collides with the first record anybody ever created. That is
+   * also the whole explanation of the Categories 400 that had been open since
+   * 2026-12-01 and was never anything to do with Categories.
+   *
+   * A field named here is filled with a run-unique value whether or not it is
+   * required. The list is the application's own answer rather than a guess
+   * about which defaults are safe: `Hierarchy Level` also defaults, and nothing
+   * says it must be unique, so nothing here touches it.
+   */
+  uniqueFields?: string[];
 }
 
 /**

@@ -503,7 +503,41 @@ export default class AitpReporter implements Reporter {
         { unreadable, read: out.length },
       );
     }
-    return out;
+
+    /**
+     * ONE ROW PER RECORD, with the PROVISIONAL entry superseded.
+     *
+     * A write test writes the ledger twice on purpose: once straight from the
+     * network record the moment a 2xx is seen, so a later throw cannot lose it,
+     * and once afterwards with what the application actually stored. Both reach
+     * the reporter, and a rehearsal duly produced six rows for three records.
+     *
+     * The later, fuller entry wins; a provisional one survives only when
+     * nothing replaced it — which is exactly the case it exists for, and the
+     * case a reader most needs to see.
+     */
+    const byRecord = new Map<string, CreatedRecordEntry>();
+    for (const entry of out) {
+      const key = `${entry.entity}|${entry.code}`;
+      const existing = byRecord.get(key);
+      if (!existing || (existing.provisional === true && entry.provisional !== true)) {
+        byRecord.set(key, entry);
+      }
+      /**
+       * AND THE PROVISIONAL ROW UNDER THE TYPED CODE, when they differ.
+       *
+       * Keying on the code alone was not enough: Units of Measure stores
+       * `AUTO20261201de0388` for a code typed as `AUTO-20261201-de0388`, so the
+       * provisional entry and the final one had different keys and BOTH
+       * survived — one record, two ledger rows, one of them labelled
+       * provisional. A reader would reasonably have gone looking for a second
+       * record that does not exist.
+       */
+      if (entry.provisional !== true && entry.typedCode !== undefined) {
+        byRecord.delete(`${entry.entity}|${entry.typedCode}`);
+      }
+    }
+    return [...byRecord.values()];
   }
 
   /**

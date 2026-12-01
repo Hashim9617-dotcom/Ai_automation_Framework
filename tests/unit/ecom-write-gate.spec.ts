@@ -42,6 +42,7 @@ function gate(over: Partial<WriteGateInput> = {}): WriteGateInput {
     optIn: '1',
     grep: '@write',
     tags: ['@ecom', '@write'],
+    rehearsal: false,
     ...over,
   };
 }

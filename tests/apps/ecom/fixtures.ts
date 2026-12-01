@@ -10,6 +10,8 @@ import {
 } from './network';
 import { loadKnownFindings, type KnownFinding } from './known-findings';
 import { checkWriteGate, WRITE_OPT_IN_VAR } from './write-gate';
+import { REHEARSAL_VAR, installRehearsal, rehearsalMode, type RehearsalMode } from './rehearsal';
+import { loadWriteEndpoints } from './write-endpoints';
 import { createWriteSession, newRunTag, type WriteSession } from './write-session';
 import { readableName } from './components/names';
 
@@ -234,7 +236,15 @@ export interface EcomFixtures {
    * other constructor, which is what makes the gate unavoidable rather than
    * merely conventional — a spec cannot reach a submit by not calling it.
    */
-  writePermit: (entity: string, tags: readonly string[]) => WriteSession;
+  writePermit: (entity: string, tags: readonly string[]) => Promise<WriteSession>;
+  /**
+   * Whether this run is a REHEARSAL, and which outcome it pretends.
+   *
+   * Resolved at the edge from `AITP_ECOM_REHEARSAL`, fail-closed: anything
+   * unrecognised is `off`, because the dangerous direction is a run believing
+   * it is pretending while its requests reach the server.
+   */
+  rehearsal: RehearsalMode;
   /**
    * A context with NO saved state and NO seeding — for sign-in, sign-out and
    * expiry tests, whose claims a re-seeding init script would make vacuous.
@@ -501,9 +511,22 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
     await use(recordNetwork(context, appOrigin, apiOrigins, knownFindings));
   },
 
-  writePermit: async ({ env, requestedGrep }, use, testInfo) => {
+  /**
+   * Read at the edge and passed down (§AJ), fail-closed: anything the parser
+   * does not recognise is `off`, so a typo cannot put a run in a mode where it
+   * believes it is pretending while its requests reach the server.
+   *
+   * `{}` is how a Playwright fixture declares no dependencies — the lint rule is
+   * right about ordinary code and wrong about this signature.
+   */
+  // eslint-disable-next-line no-empty-pattern
+  rehearsal: async ({}, use) => {
+    await use(rehearsalMode(process.env[REHEARSAL_VAR]));
+  },
+
+  writePermit: async ({ env, requestedGrep, page, rehearsal }, use, testInfo) => {
     const runTag = newRunTag();
-    await use((entity: string, tags: readonly string[]): WriteSession => {
+    await use(async (entity: string, tags: readonly string[]): Promise<WriteSession> => {
       /**
        * Everything the gate judges is read HERE and passed in (§AJ), so the gate
        * itself is a pure function with a unit test per refusal path — which
@@ -519,13 +542,28 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
         // only place that sees the real command line (§AJ).
         grep: requestedGrep,
         tags,
+        rehearsal: rehearsal !== 'off',
       });
       if (!verdict.allowed) throw new Error(verdict.why);
+
+      /**
+       * THE INTERCEPTOR GOES UP BEFORE THE PERMISSION IS HANDED OVER.
+       *
+       * Order is the whole guarantee. A session returned first and routed
+       * afterwards leaves a window in which a test holds permission to submit
+       * and nothing is catching the request — and the window is exactly as long
+       * as whatever the caller does next.
+       */
+      const log =
+        rehearsal === 'off'
+          ? null
+          : await installRehearsal(page, entity, loadWriteEndpoints(), rehearsal);
+
       testInfo.annotations.push({
         type: 'write-permitted',
         description: `${entity}: ${verdict.why} (run tag ${runTag})`,
       });
-      return createWriteSession(entity, runTag);
+      return createWriteSession(entity, runTag, 1, rehearsal, log);
     });
   },
 

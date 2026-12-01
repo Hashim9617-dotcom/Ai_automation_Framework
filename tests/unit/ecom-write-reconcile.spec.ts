@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { findRepoRoot, type FormSpec } from '@aitp/shared';
 import type { CreatedRecord } from '../apps/ecom/auto-data';
 import { judgeWriteRequest, loadWriteEndpoints } from '../apps/ecom/write-endpoints';
 import { reconcile, reconcileMessage, type GridFinding } from '../apps/ecom/reconcile';
@@ -154,6 +157,43 @@ test.describe('ledger reconciliation @unit', () => {
     const missing = result.problems.filter((p) => p.kind === 'in-ledger-not-in-grid');
     expect(missing).toHaveLength(1);
     expect(missing[0]!.why).toContain('AUTO-20261201-9564bb');
+  });
+});
+
+test.describe('the unique-field answer @unit', () => {
+  test('U1: the application names the field, and it is filled even when optional', () => {
+    // wrong: filling only required fields. `Display Order` is NOT required and
+    // arrives with a default of `1`, so it was never filled and the default was
+    // submitted — colliding with the first record anybody ever created:
+    //
+    //     400 — Property 'DisplayOrder' value '1' already exists.
+    //           This field must be unique.
+    //
+    // That is also the entire explanation of the Categories 400 that had been
+    // open since 2026-12-01, and it was never anything to do with Categories.
+    //
+    // The list is the application's OWN answer, not a guess about which
+    // defaults are safe: `Hierarchy Level` also defaults and nothing says it
+    // must be unique, so nothing touches it.
+    const dir = path.join(findRepoRoot(), 'config', 'apps', 'ecom', 'forms');
+    for (const file of ['Department.json', 'Category.json']) {
+      const spec = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as FormSpec;
+      expect(spec.uniqueFields, `${file} does not record the field the server named`).toContain(
+        'Display Order',
+      );
+      const field = spec.fields.find((f) => f.label === 'Display Order');
+      expect(field, `${file} has no Display Order field`).toBeTruthy();
+      // The discriminating pair: it is OPTIONAL and it DEFAULTS. Either alone
+      // would not have caused this — an optional field with no default is left
+      // empty, and a required one was already being filled.
+      expect(field!.required).toBe(false);
+      expect(field!.hasDefault).toBe(true);
+    }
+
+    // §W — and a module the server never complained about declares nothing, so
+    // this is a recorded answer rather than a blanket "fill every default".
+    const uom = JSON.parse(readFileSync(path.join(dir, 'UnitOfMeasure.json'), 'utf8')) as FormSpec;
+    expect(uom.uniqueFields ?? []).toEqual([]);
   });
 });
 

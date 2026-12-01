@@ -36,6 +36,9 @@ export const ECOM_WRITE_ENVIRONMENT = 'ecom';
 export const WRITE_OPT_IN_VAR = 'AITP_ECOM_WRITES';
 export const WRITE_OPT_IN_VALUE = '1';
 
+/** Named here so the refusal above can say it; the mode lives in rehearsal.ts. */
+export const REHEARSAL_VAR = 'AITP_ECOM_REHEARSAL';
+
 /** The tag a write test must carry, and the tags that forbid writing outright. */
 export const WRITE_TAG = '@write';
 export const READ_ONLY_TAGS = ['@readonly', '@smoke', '@nightly', '@diagnose'] as const;
@@ -65,6 +68,20 @@ export interface WriteGateInput {
   grep: string;
   /** The tags on the test asking to write. */
   tags: readonly string[];
+  /**
+   * This run is a REHEARSAL: the create is intercepted and answered locally.
+   *
+   * It replaces the opt-in variable and nothing else. Every other condition —
+   * the application, the environment, the resolved host, the explicit grep, the
+   * tags — still has to hold, because a rehearsal drives the real UI of the
+   * real system and the only thing standing between it and a write is an
+   * interceptor that must be pointed at the right place.
+   *
+   * It is deliberately NOT a way to write without opting in: `AITP_ECOM_WRITES`
+   * and this are mutually exclusive, and asking for both is refused rather than
+   * resolved in either direction (§AC).
+   */
+  rehearsal: boolean;
 }
 
 export interface WriteGateVerdict {
@@ -150,7 +167,21 @@ export function checkWriteGate(input: WriteGateInput): WriteGateVerdict {
     );
   }
 
-  if (input.optIn !== WRITE_OPT_IN_VALUE) {
+  /**
+   * REHEARSING AND WRITING ARE EXCLUSIVE, and asking for both is a refusal.
+   *
+   * Not "the rehearsal wins" and not "the write wins". Somebody who has set
+   * both has two beliefs about what this run does, and a gate that picks one
+   * of them has made the decision for them — in a place where the two outcomes
+   * are "nothing happened" and "a record exists in a shared system".
+   */
+  if (input.rehearsal && input.optIn === WRITE_OPT_IN_VALUE) {
+    refusals.push(
+      `both ${WRITE_OPT_IN_VAR} and ${REHEARSAL_VAR} are set. A rehearsal intercepts the ` +
+        'create and a real run sends it; a run cannot be both, and guessing which was meant ' +
+        'decides between "nothing happened" and "a record exists". Unset one.',
+    );
+  } else if (!input.rehearsal && input.optIn !== WRITE_OPT_IN_VALUE) {
     refusals.push(
       `${WRITE_OPT_IN_VAR} is ${input.optIn === undefined ? 'not set' : `"${input.optIn}"`}, ` +
         `and it must be exactly "${WRITE_OPT_IN_VALUE}". Anything else — empty, "true", "0", a ` +
@@ -202,6 +233,8 @@ export function checkWriteGate(input: WriteGateInput): WriteGateVerdict {
   return {
     allowed: true,
     refusals: [],
-    why: `write permitted: ${ECOM_WRITE_APPLICATION} on ${ECOM_WRITE_HOST}, opted in and asked for`,
+    why: input.rehearsal
+      ? `REHEARSAL permitted: ${ECOM_WRITE_APPLICATION} on ${ECOM_WRITE_HOST}, create intercepted`
+      : `write permitted: ${ECOM_WRITE_APPLICATION} on ${ECOM_WRITE_HOST}, opted in and asked for`,
   };
 }

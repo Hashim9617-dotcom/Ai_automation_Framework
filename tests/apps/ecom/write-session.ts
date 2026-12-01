@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { RehearsalLog, RehearsalMode } from './rehearsal';
 
 /**
  * PERMISSION TO SUBMIT, scoped to one module and spent once.
@@ -25,6 +26,16 @@ import { randomBytes } from 'node:crypto';
 export interface WriteSession {
   /** The ONE entity this permission is for. */
   readonly entity: string;
+  /**
+   * Whether this permission is for a REHEARSAL, and which kind.
+   *
+   * Carried on the session rather than read from the environment by whoever
+   * needs it, so a spec cannot be in one mode while the permission it holds was
+   * issued in another.
+   */
+  readonly rehearsal: RehearsalMode;
+  /** What the interceptor fulfilled and aborted. `null` outside a rehearsal. */
+  readonly rehearsalLog: RehearsalLog | null;
   /** Short, unique, and the thing every created value ends with. */
   readonly runTag: string;
   /** How many submits remain. Starts at 1. */
@@ -53,12 +64,20 @@ export function newRunTag(): string {
   return randomBytes(3).toString('hex');
 }
 
-export function createWriteSession(entity: string, runTag: string, budget = 1): WriteSession {
+export function createWriteSession(
+  entity: string,
+  runTag: string,
+  budget = 1,
+  rehearsal: RehearsalMode = 'off',
+  rehearsalLog: RehearsalLog | null = null,
+): WriteSession {
   let left = budget;
   const log: Array<{ entity: string; what: string; at: string }> = [];
 
   return {
     entity,
+    rehearsal,
+    rehearsalLog,
     runTag,
     remaining: () => left,
     spend(forEntity, what) {

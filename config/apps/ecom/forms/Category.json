@@ -278,5 +278,6 @@
       "optionCount": 9,
       "tab": null
     }
-  ]
+  ],
+  "uniqueFields": ["Display Order"]
 }
