@@ -334,6 +334,11 @@ export default defineConfig<AitpProjectOptions>({
         // `base.application` comes from the SAME resolved config as the name and
         // the URL, which is the pairing rule: all three or none.
         target: describeTarget(base.name, base.baseUrl, base.application),
+        // The SAME resolution `use.requestedGrep` below gets, from the one place
+        // that can do it correctly — this file in the parent process. It is half
+        // of the suite identity the run history compares on, so a `@write` run is
+        // compared against the previous `@write` run and not against a smoke run.
+        requestedGrep: resolveRequestedGrep(process.argv),
       },
     ],
   ],

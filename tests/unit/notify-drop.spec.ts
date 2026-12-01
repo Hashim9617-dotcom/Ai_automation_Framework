@@ -444,18 +444,23 @@ test.describe('the notification drop @unit', () => {
     expect(ready.importance).toBe('High');
   });
 
-  test('D10: a second run carries the comparison with the first', () => {
-    // wrong: every mail saying "no previous run", because the history was never
-    // written or was written after the comparison was computed. This is the
-    // end-to-end half of B8 and B11: two real drops through the real code path, not
-    // two records handed to `compareRuns`.
+  test('D10: a second run of the SAME suite carries the comparison with the first', () => {
+    // wrong: every mail saying nothing about the previous run, because the history
+    // was never written or was written after the comparison was computed. This is
+    // the end-to-end half of B8 and B11: two real drops through the real code path,
+    // not two records handed to `compareRuns`. Both runs declare the same
+    // `requestedGrep`, which from 2026-12-01 is what makes them the same suite —
+    // D14 is the half where they differ.
     const f = fixture();
     const first = runOf([
       resultOf({ id: 'a', title: 'A › breaks later' }),
       resultOf({ id: 'b', title: 'A › gets fixed', outcome: TestOutcome.Failed }),
     ]);
-    expect(notify(f, { run: first }).written).toBe(true);
-    expect(readyIn(f.folder).bodyHtml).toContain('No previous run recorded');
+    expect(notify(f, { run: first, requestedGrep: '@smoke' }).written).toBe(true);
+    // No section at all on a first run — not a heading with a sentence under it
+    // saying there is nothing to compare, which is what this asserted until the
+    // comparison became per suite and "nothing to compare" became the common case.
+    expect(readyIn(f.folder).bodyHtml).not.toContain('Since the previous run');
 
     const second: Run = {
       ...runOf([
@@ -465,13 +470,53 @@ test.describe('the notification drop @unit', () => {
       id: 'run_dr0p0002',
       finishedAt: '2026-11-10T10:00:00.000Z',
     };
-    expect(notify(f, { run: second }).written).toBe(true);
+    expect(notify(f, { run: second, requestedGrep: '@smoke' }).written).toBe(true);
     const ready = JSON.parse(
       readFileSync(path.join(f.folder, `run_dr0p0002${READY_SUFFIX}`), 'utf8'),
     ) as ReadyDrop;
+    expect(ready.bodyHtml).toContain('Since the previous run');
     expect(ready.bodyHtml).toContain('New failures (1)');
     expect(ready.bodyHtml).toContain('Fixed (1)');
-    expect(ready.bodyHtml).not.toContain('No previous run recorded');
+  });
+
+  test('D14: a run of a DIFFERENT suite is not compared against, through the real path', () => {
+    // wrong: comparing a `@write` run against the `@smoke` run that preceded it,
+    // which is what "the newest earlier record for this application" meant — and the
+    // mail then listed every smoke test as no longer in the suite and every write
+    // test as added. Asserted through `notifyRun` rather than `previousRunRecord`
+    // because the identity has to survive the whole path: it is resolved at the
+    // reporter, passed through the drop, written to the record and read back by the
+    // NEXT run. B29 proves the rule; this proves the value arrives.
+    const f = fixture();
+    const smoke = runOf([resultOf({ id: 's', title: 'A › list loads', tags: ['@smoke'] })]);
+    expect(notify(f, { run: smoke, requestedGrep: '@smoke' }).written).toBe(true);
+
+    const write: Run = {
+      ...runOf([resultOf({ id: 'w', title: 'A › creates one', tags: ['@write'] })]),
+      id: 'run_dr0p0003',
+      finishedAt: '2026-11-10T11:00:00.000Z',
+    };
+    expect(notify(f, { run: write, requestedGrep: '@write' }).written).toBe(true);
+    const ready = JSON.parse(
+      readFileSync(path.join(f.folder, `run_dr0p0003${READY_SUFFIX}`), 'utf8'),
+    ) as ReadyDrop;
+    expect(ready.bodyHtml).not.toContain('Since the previous run');
+
+    // THE DISCRIMINATING HALF, and it is the same folder and the same history: a
+    // THIRD run that IS the write suite finds the write run. Without it, this test
+    // passes over an implementation that never compares anything — which is also
+    // what a broken `requestedGrep` would produce.
+    const writeAgain: Run = {
+      ...runOf([resultOf({ id: 'w', title: 'A › creates one', tags: ['@write'] })]),
+      id: 'run_dr0p0004',
+      finishedAt: '2026-11-10T12:00:00.000Z',
+    };
+    expect(notify(f, { run: writeAgain, requestedGrep: '@write' }).written).toBe(true);
+    const third = JSON.parse(
+      readFileSync(path.join(f.folder, `run_dr0p0004${READY_SUFFIX}`), 'utf8'),
+    ) as ReadyDrop;
+    expect(third.bodyHtml).toContain('Since the previous run');
+    expect(third.bodyHtml).toContain('run_dr0p0003');
   });
 
   test('D12: a FIXTURE run with a folder configured writes NOTHING into it', () => {

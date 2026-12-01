@@ -40,10 +40,52 @@ import { TestOutcome, type DriftCounts, type Run, type TestResult } from '@aitp/
 /** How many records to keep per application. One is enough to compare; more is for a human looking. */
 export const KEEP_RUN_RECORDS = 20;
 
+/**
+ * WHICH SUITE A RUN WAS, so only like is compared with like.
+ *
+ * ## The comparison was wrong for every run that was not the whole suite
+ *
+ * The history directory is per application, so "the previous run" meant "the
+ * previous run of this application on this machine" — and that is not a suite. A
+ * `--grep "@write"` run of five modules followed a `--grep "@smoke"` run of 66
+ * tests, and the comparison duly reported 66 tests `removed` and 5 `added`:
+ * both lists confidently populated, neither of them news, and a reader scanning
+ * for "new failures" has to read past them every time.
+ *
+ * ## Two fields, because each catches a case the other does not
+ *
+ * - `grep` is what the invocation ASKED FOR. It is the only thing that separates
+ *   two runs of the same tags — today's one-module Departments run from next
+ *   week's five-module one — and it is resolved in the parent process, where the
+ *   command line actually exists.
+ * - `tags` is what the run COLLECTED. It is what separates a smoke run from a
+ *   write run even when both were invoked with no grep at all, which is the case
+ *   `grep` alone cannot see because both would be `''`.
+ *
+ * Derived, both of them — never a label somebody passes in (§AE). The tags come
+ * from the tests that ran and the grep from the command line.
+ */
+export interface RunSuite {
+  /** The resolved `--grep`, as text. `''` means the run greped nothing. */
+  grep: string;
+  /** Sorted distinct tags across the tests that ran. */
+  tags: string[];
+}
+
 export interface RunRecord {
   runId: string;
   application: string;
   environment: string;
+  /**
+   * OPTIONAL, and its absence is a THIRD STATE rather than a default.
+   *
+   * A record written before suites existed cannot say which suite it was, and
+   * treating that as "the same suite" is the bug this field exists to fix.
+   * `suiteKeyOf` answers `null` for such a record, and a `null` key matches
+   * nothing — so an old record is never compared against, rather than being
+   * compared against wrongly.
+   */
+  suite?: RunSuite;
   /** ISO. The ordering key — a directory listing's mtime is not a fact about the run. */
   finishedAt: string;
   status: string;
@@ -92,16 +134,27 @@ export function describeRunForHistory(
   run: Run,
   application: string,
   environment: string,
+  /**
+   * The run's resolved `--grep`, or `undefined` when the caller cannot say.
+   *
+   * REQUIRED as a parameter and nullable as a value, which is the distinction
+   * that matters: a caller must decide, and "I do not know" is a decision with a
+   * consequence — the record carries no suite and nothing is compared against it.
+   * Defaulting it to `''` would quietly claim every such run greped nothing.
+   */
+  requestedGrep: string | undefined,
 ): RunRecord {
   const byId = new Map<string, TestResult>();
   for (const result of run.results) {
     const existing = byId.get(result.id);
     if (!existing || result.retry > existing.retry) byId.set(result.id, result);
   }
+  const tags = [...new Set([...byId.values()].flatMap((result) => result.tags))].sort();
   return {
     runId: run.id,
     application,
     environment,
+    ...(requestedGrep === undefined ? {} : { suite: { grep: requestedGrep, tags } }),
     finishedAt: run.finishedAt ?? run.createdAt,
     status: run.status,
     outcomes: [...byId.values()].map((result) => ({
@@ -186,16 +239,48 @@ export function readRunRecords(dir: string): RunRecord[] {
  *
  * So the current run's own `finishedAt` is required, and the answer is bounded by
  * it. Ties go to neither: a record with the SAME timestamp is not before this one.
+ *
+ * ## And it must be the same SUITE, which is the third thing
+ *
+ * Added 2026-12-01. The two conditions above were both about WHICH run; neither
+ * asked whether the two runs selected the same tests, so a write run was compared
+ * against the smoke run before it. A record whose suite is unknown — written
+ * before suites existed — is never the answer, because "unknown" resolving to
+ * "the same" is the fail-open direction (§AC).
  */
 export function previousRunRecord(
   dir: string,
-  current: Pick<RunRecord, 'runId' | 'finishedAt'>,
+  current: Pick<RunRecord, 'runId' | 'finishedAt' | 'suite'>,
 ): RunRecord | null {
+  const key = suiteKeyOf(current);
+  if (key === null) return null;
   return (
     readRunRecords(dir).find(
-      (record) => record.runId !== current.runId && record.finishedAt < current.finishedAt,
+      (record) =>
+        record.runId !== current.runId &&
+        record.finishedAt < current.finishedAt &&
+        suiteKeyOf(record) === key,
     ) ?? null
   );
+}
+
+/**
+ * A comparable identity for a record's suite, or `null` when it has none.
+ *
+ * `null` is not an identity and never equals another `null` — callers compare
+ * against a key they have already checked is not `null`, so an unknown suite
+ * cannot match an unknown suite. Said explicitly because `undefined === undefined`
+ * is true, and a key built as `record.suite?.grep` would have made every legacy
+ * record match every other one.
+ *
+ * The tags are sorted here as well as at construction: a record is a file on
+ * disk, and a file that was hand-edited or written by an older version must not
+ * produce a different key for the same set.
+ */
+export function suiteKeyOf(record: Pick<RunRecord, 'suite'>): string | null {
+  const suite = record.suite;
+  if (!suite || typeof suite.grep !== 'string' || !Array.isArray(suite.tags)) return null;
+  return JSON.stringify({ grep: suite.grep, tags: [...suite.tags].sort() });
 }
 
 export interface ComparedTest {

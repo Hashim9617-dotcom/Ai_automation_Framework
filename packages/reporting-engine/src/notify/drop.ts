@@ -6,6 +6,7 @@ import {
   compareRuns,
   describeRunForHistory,
   previousRunRecord,
+  readRunRecords,
   recordRun,
   runHistoryDir,
 } from './history';
@@ -298,6 +299,15 @@ export interface NotifyRunInput {
   log: Logger;
   /** Injected so a test can supply a config without writing one to disk. */
   config?: NotifyConfig | null;
+  /**
+   * The run's resolved `--grep`, supplied by the caller (§AJ) — half of the suite
+   * identity that decides which previous run this one is compared against.
+   *
+   * `undefined` when the caller cannot say, which is NOT `''`: the empty string
+   * means "this run greped nothing and collected everything", a real suite, while
+   * `undefined` means nobody knows and nothing is compared.
+   */
+  requestedGrep?: string | undefined;
 }
 
 /**
@@ -426,9 +436,29 @@ export function notifyRun(input: NotifyRunInput): NotifyOutcome {
 
     // ---- what changed since last time ----
     const historyDir = runHistoryDir(input.root, input.application);
-    const record = describeRunForHistory(input.run, input.application, input.environment);
+    const record = describeRunForHistory(
+      input.run,
+      input.application,
+      input.environment,
+      input.requestedGrep,
+    );
     const previous = previousRunRecord(historyDir, record);
     const comparison = previous ? compareRuns(previous, record) : null;
+    if (!comparison) {
+      // SAID HERE rather than in the mail. The section is omitted from the body on
+      // purpose — a "nothing to compare" block on every run of a suite that has
+      // only run once is noise a reader learns to skip — but which of the two
+      // reasons it was still matters to whoever is wondering why, and this is the
+      // place that knows both.
+      log.info(
+        'notify: no previous run of THIS SUITE to compare against, so the comparison ' +
+          'section is omitted',
+        {
+          suite: record.suite ?? null,
+          recordsForThisApplication: readRunRecords(historyDir).length,
+        },
+      );
+    }
     // Recorded BEFORE the drop, so the baseline advances whether or not the mail is
     // picked up — the comparison is about runs, not about delivery. Safe in this
     // order because `previousRunRecord` bounds its answer by this run's finishedAt.

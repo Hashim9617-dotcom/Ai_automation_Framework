@@ -23,6 +23,7 @@ import {
   failureRows,
   previousRunRecord,
   recordRun,
+  suiteKeyOf,
   renderReportEmailHtml,
   renderReportEmailText,
   testCaseIdFrom,
@@ -626,11 +627,15 @@ test.describe('the report email body @unit', () => {
     expect(html).toContain('(low confidence)');
   });
 
-  test('B8: the comparison lists new failures, fixed and still failing — and says when it cannot', () => {
-    // wrong: omitting the section when there is no previous run, which reads as
-    // "nothing changed" — a claim, where "there is nothing to compare against" is the
-    // fact. Both are rendered here, because the absent-section version passes any
-    // test that only looks at the populated one.
+  test('B8: the comparison lists new failures, fixed and still failing — and nothing at all when it cannot', () => {
+    // wrong: rendering the section's HEADING with no comparison behind it. That was
+    // this test's assertion until 2026-12-01 — the section said "no previous run
+    // recorded … so nothing is compared", on the reasoning that an absent section
+    // reads as "nothing changed". The reasoning held while every previous run of the
+    // application was comparable; per-suite comparison made "no previous run of this
+    // suite" the common case, so the sentence became a block on every mail where
+    // nothing is wrong. Both renderings are asserted here, because the populated one
+    // passes whatever the empty one does.
     const first = describeRunForHistory(
       runOf([
         resultOf({ id: 'a', title: 'A › keeps failing', outcome: TestOutcome.Failed }),
@@ -640,6 +645,7 @@ test.describe('the report email body @unit', () => {
       ]),
       'ecom',
       'qa',
+      '@write',
     );
     const second = describeRunForHistory(
       runOf([
@@ -650,6 +656,7 @@ test.describe('the report email body @unit', () => {
       ]),
       'ecom',
       'qa',
+      '@write',
     );
     const comparison = compareRuns(first, second);
     expect(comparison.newFailures.map((t) => t.id)).toEqual(['c']);
@@ -671,7 +678,12 @@ test.describe('the report email body @unit', () => {
     const withoutComparison = renderReportEmailHtml(
       inputOf(runOf([resultOf({ id: 'a', title: 'A › b' })])),
     );
-    expect(withoutComparison).toContain('No previous run recorded');
+    // OMITTED, heading included — not an empty section, and not a sentence about
+    // having nothing to say. The reason lives in `notifyRun`'s log line, which can
+    // tell "this application has never run" from "this suite has not", and is read
+    // by somebody on the machine that has both.
+    expect(withoutComparison).not.toContain('Since the previous run');
+    expect(withoutComparison).not.toContain('No previous run recorded');
     expect(withoutComparison).not.toContain('New failures');
   });
 
@@ -768,6 +780,7 @@ test.describe('the report email body @unit', () => {
       runOf([resultOf({ id: 'a', title: 'A › b' })]),
       'ecom',
       'qa',
+      '@smoke',
     );
     const older = { ...base, runId: 'run_older', finishedAt: '2026-11-10T08:00:00.000Z' };
     const current = { ...base, runId: 'run_current', finishedAt: '2026-11-10T09:00:00.000Z' };
@@ -788,6 +801,132 @@ test.describe('the report email body @unit', () => {
     const onlyDir = path.join(mkdtempSync(path.join(tmpdir(), 'aitp-hist1-')), 'runs');
     recordRun(onlyDir, current);
     expect(previousRunRecord(onlyDir, current)).toBeNull();
+  });
+
+  test('B29: the previous run is the previous run of the SAME SUITE, not whatever ran last', () => {
+    // wrong: comparing a `@write` run against the `@smoke` run before it, which is
+    // what "the newest earlier record for this application" means — and it reported
+    // every smoke test as REMOVED and every write test as ADDED, two confidently
+    // populated lists that are not news. The smoke record here is deliberately the
+    // NEWEST of the three: under the old rule it is the answer, so a fixture where
+    // the write record happened to be newest could not tell the two apart.
+    const dir = path.join(mkdtempSync(path.join(tmpdir(), 'aitp-suite-')), 'runs');
+    const writeRun = (id: string, finishedAt: string) => ({
+      ...describeRunForHistory(
+        runOf([resultOf({ id: 'w', title: 'Departments › create', tags: ['@ecom', '@write'] })]),
+        'ecom',
+        'ecom',
+        '@write',
+      ),
+      runId: id,
+      finishedAt,
+    });
+    const earlierWrite = writeRun('run_write_old', '2026-12-01T08:00:00.000Z');
+    const smoke = {
+      ...describeRunForHistory(
+        runOf([
+          resultOf({ id: 's', title: 'Departments › list loads', tags: ['@ecom', '@smoke'] }),
+        ]),
+        'ecom',
+        'ecom',
+        '@smoke',
+      ),
+      runId: 'run_smoke',
+      finishedAt: '2026-12-01T10:00:00.000Z',
+    };
+    const current = writeRun('run_write_now', '2026-12-01T11:00:00.000Z');
+    recordRun(dir, earlierWrite);
+    recordRun(dir, smoke);
+
+    expect(previousRunRecord(dir, current)?.runId).toBe('run_write_old');
+
+    // And the must-still-work half (§W): with only the smoke run on disk, a smoke
+    // run finds it. A rule that refused everything would pass the assertion above
+    // and omit the section forever, which is the same empty criterion in reverse.
+    expect(
+      previousRunRecord(dir, { ...smoke, runId: 'x', finishedAt: '2026-12-01T12:00:00.000Z' })
+        ?.runId,
+    ).toBe('run_smoke');
+  });
+
+  test('B30: the grep and the tag set each discriminate a case the other cannot', () => {
+    // wrong: identifying a suite by only one of the two. The grep alone cannot tell
+    // a smoke run from a write run when both were invoked with no grep at all — both
+    // are `''` — and the tags alone cannot tell this batch's one-module Departments
+    // write run from a five-module one, because both carry exactly `@ecom @write`.
+    // Each pair below differs in ONE of the two fields and is alike in the other, so
+    // neither assertion can be satisfied by the field it is not about.
+    const recordWith = (grep: string, tags: string[]) =>
+      describeRunForHistory(
+        runOf([resultOf({ id: 't', title: 'A › b', tags })]),
+        'ecom',
+        'ecom',
+        grep,
+      );
+
+    // Same tags, different grep.
+    expect(suiteKeyOf(recordWith('@write', ['@ecom', '@write']))).not.toBe(
+      suiteKeyOf(recordWith('@write.*Departments', ['@ecom', '@write'])),
+    );
+    // Same grep (none at all), different tags.
+    expect(suiteKeyOf(recordWith('', ['@ecom', '@smoke']))).not.toBe(
+      suiteKeyOf(recordWith('', ['@ecom', '@write'])),
+    );
+    // And the same selection is the SAME key however the tags were ordered — a
+    // record is a file on disk, and two runs of one suite must not drift apart
+    // because Playwright reported the tags in another order.
+    expect(suiteKeyOf(recordWith('@write', ['@write', '@ecom']))).toBe(
+      suiteKeyOf(recordWith('@write', ['@ecom', '@write'])),
+    );
+  });
+
+  test('B31: a record that cannot say which suite it was is never compared against', () => {
+    // wrong: letting an unknown suite match an unknown suite. `undefined ===
+    // undefined` is true, so the plainest implementation — compare `suite?.grep` —
+    // makes every record written before this field existed match every other one,
+    // which is exactly the comparison the field was added to prevent. An unknown
+    // suite resolves toward NOT comparable (§AC), in both directions.
+    const dir = path.join(mkdtempSync(path.join(tmpdir(), 'aitp-legacy-')), 'runs');
+    const known = describeRunForHistory(
+      runOf([resultOf({ id: 'w', title: 'A › b', tags: ['@write'] })]),
+      'ecom',
+      'ecom',
+      '@write',
+    );
+    // A record from before suites existed: the field is absent, not empty.
+    const legacy = { ...known, runId: 'run_legacy', finishedAt: '2026-11-30T08:00:00.000Z' };
+    delete legacy.suite;
+    expect('suite' in legacy).toBe(false);
+    recordRun(dir, legacy);
+
+    const current = { ...known, runId: 'run_now', finishedAt: '2026-12-01T08:00:00.000Z' };
+    expect(previousRunRecord(dir, current)).toBeNull();
+    expect(suiteKeyOf(legacy)).toBeNull();
+
+    // The other direction: a run that cannot say what it was finds nothing, even
+    // with a perfectly good record on disk to find.
+    const withSuite = path.join(mkdtempSync(path.join(tmpdir(), 'aitp-legacy2-')), 'runs');
+    recordRun(withSuite, { ...known, runId: 'run_real', finishedAt: '2026-11-30T08:00:00.000Z' });
+    const unknownNow = { ...current };
+    delete unknownNow.suite;
+    expect(previousRunRecord(withSuite, unknownNow)).toBeNull();
+    // §T and the must-work half: that record IS findable by a run that can say.
+    expect(previousRunRecord(withSuite, current)?.runId).toBe('run_real');
+  });
+
+  test('B32: a caller that cannot say its grep records NO suite, which is not the same as ""', () => {
+    // wrong: defaulting an unsupplied grep to `''`. That is a real suite identity —
+    // "this run greped nothing and collected everything" — so every run by a caller
+    // that does not know would be compared against every other such run, and the
+    // ones most likely not to know are the scripted callers that run different
+    // things. The two cases produce different records, which is the whole point.
+    const run = runOf([resultOf({ id: 't', title: 'A › b', tags: ['@smoke'] })]);
+    const unknown = describeRunForHistory(run, 'ecom', 'ecom', undefined);
+    const greppedNothing = describeRunForHistory(run, 'ecom', 'ecom', '');
+    expect('suite' in unknown).toBe(false);
+    expect(greppedNothing.suite).toEqual({ grep: '', tags: ['@smoke'] });
+    expect(suiteKeyOf(unknown)).toBeNull();
+    expect(suiteKeyOf(greppedNothing)).not.toBeNull();
   });
 
   test('B22: known findings are REPORTED in the mail, which is what makes them not an allowlist', () => {
@@ -869,7 +1008,7 @@ test.describe('the report email body @unit', () => {
       modules: 19,
       byModule: [{ module: 'Tax', counts: { match: 6, phrasing: 0, narrower: 0, real: 2 } }],
     };
-    const record = describeRunForHistory(run, 'ecom', 'qa');
+    const record = describeRunForHistory(run, 'ecom', 'qa', '@smoke');
     expect(record.sheetDrift).toEqual({ match: 104, phrasing: 9, narrower: 7, real: 14 });
     // The per-module rows are NOT carried: the detail belongs in sheet-drift.csv,
     // and a kept history of every column name of every module is how a directory
@@ -882,6 +1021,7 @@ test.describe('the report email body @unit', () => {
       runOf([resultOf({ id: 'a', title: 'Tax › TAX-001 list loads' })]),
       'ecom',
       'qa',
+      '@smoke',
     );
     expect('sheetDrift' in nothing).toBe(false);
   });

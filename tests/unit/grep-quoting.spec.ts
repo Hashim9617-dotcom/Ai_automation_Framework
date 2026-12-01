@@ -112,6 +112,21 @@ function inScope(file: string, line: string): boolean {
 }
 
 /**
+ * THIS FILE, excluded from the scan — the one exclusion, named rather than a rule.
+ *
+ * Q2's planted offenders are real PowerShell command lines in a `.ts` file, which
+ * is precisely what `inScope` admits, so the guard flags its own controls. It has
+ * to: a fixture that the detector would not catch is not a fixture.
+ *
+ * Found by the guard itself and worth recording, because the first run of this
+ * file was GREEN and said nothing. `git ls-files` lists tracked files only, and
+ * the file was untracked until it was committed — so the controls were invisible
+ * to the scan for exactly as long as the file was new. That is the same shape as
+ * every file-list failure in this repo, arriving in the loud direction for once.
+ */
+const SELF = 'tests/unit/grep-quoting.spec.ts';
+
+/**
  * `git` is exempt from the scrubbing helper by design — it consults neither
  * `NODE_PATH` nor `NODE_OPTIONS`, so its answer cannot differ between the
  * runner's environment and a clean one.
@@ -124,7 +139,8 @@ function scannedFiles(): string[] {
   })
     .split('\n')
     .map((entry) => entry.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter((file) => file !== SELF);
 }
 
 function scan(files: readonly string[]): Finding[] {
@@ -239,6 +255,23 @@ test.describe('printed grep values are quoted @unit', () => {
     expect(inScope('package.json', '"test:regression": "playwright test --grep @regression"')).toBe(
       true,
     );
+  });
+
+  test('Q5: the one excluded file is excluded, and it is excluded for a reason that holds', () => {
+    // wrong: an exclusion that outlives its reason. This file is skipped because its
+    // own controls are real unquoted commands — and if Q2's planted lines were ever
+    // reworded away, the exclusion would silently start covering a genuine offender
+    // added here later. So the reason is asserted rather than described: scanned
+    // WITHOUT the exclusion, this file must still be flagged.
+    expect(scannedFiles()).not.toContain(SELF);
+    // §T for the exclusion itself — it has to have a subject, or it is covering
+    // nothing and should go.
+    expect(scan([SELF]).length, 'this file no longer plants an unquoted command').toBeGreaterThan(
+      0,
+    );
+    // And the exclusion is ONE file, not a rule that could grow: every other spec
+    // in this directory is still scanned.
+    expect(scannedFiles()).toContain('tests/unit/counterfactual.spec.ts');
   });
 
   test('Q4: every allowlist entry still has a subject', () => {

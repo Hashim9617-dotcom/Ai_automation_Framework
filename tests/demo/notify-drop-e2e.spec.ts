@@ -253,7 +253,10 @@ test.describe('a real demo run drops a report email @demo', () => {
     // `--reporter=line` caused, silently, with the child exiting 0), a drop with no
     // zip (called before the archive is complete), or the one that matters most, a
     // green suite reported as FAILED because a mail could not be prepared. The exit
-    // code is asserted alongside the files for that reason.
+    // code is asserted alongside the files for that reason. And, from 2026-12-01, a
+    // run record with NO suite — every link of `requestedGrep`'s path is in a
+    // different file, and a broken one costs only an omitted mail section, which
+    // reads exactly like a suite that has run once.
     const configured = temp.dir('aitp-configured-');
     const drop = temp.dir('aitp-drop-e2e-');
     const configFile = temp.config(configured);
@@ -306,6 +309,33 @@ test.describe('a real demo run drops a report email @demo', () => {
       // AND THE CONFIGURED FOLDER IS UNTOUCHED. The override redirects rather than
       // merely permits, so a fixture run cannot reach a real project's folder.
       expect(readdirSync(configured)).toEqual([]);
+
+      /**
+       * THE RUN RECORD KNOWS WHICH SUITE THIS WAS, in a real process.
+       *
+       * The unit suite proves the comparison RULE; it cannot prove the value
+       * arrives. `requestedGrep` travels `playwright.config.ts` -> the reporter's
+       * options -> `notifyRun` -> the record, and if any link is missing every run
+       * records no suite, nothing is ever compared, and the mail simply omits a
+       * section — which is indistinguishable from "this suite has only run once"
+       * and would stay that way for months. This child was invoked with a real
+       * `--grep`, so the recorded value is checkable against what was asked for.
+       */
+      const runId = /run_[0-9a-f]+/.exec(zips[0]!)?.[0];
+      expect(runId, `no run id in the zip name ${zips[0]}`).toBeTruthy();
+      const recordFile = path.join(
+        ROOT,
+        'artifacts',
+        'bundled-demo',
+        'notify',
+        'runs',
+        `${runId}.json`,
+      );
+      expect(existsSync(recordFile), `no run record at ${recordFile}`).toBe(true);
+      const record = JSON.parse(readFileSync(recordFile, 'utf8')) as {
+        suite?: { grep: string; tags: string[] };
+      };
+      expect(record.suite?.grep).toBe('valid credentials sign the user in');
 
       rmSync(outputDir, { recursive: true, force: true });
     } finally {

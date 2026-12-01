@@ -699,12 +699,25 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
             : ''
         }
       </table>`
-    : // SAID, not omitted. An absent section reads as "nothing changed", which is a
-      // claim; "there is nothing to compare against" is the fact.
-      `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top:26px">
-        <tr><td style="${FONT};font-size:15px;font-weight:700;color:#1f2328;padding-bottom:2px">Since the previous run</td></tr>
-        <tr><td style="${FONT};font-size:13px;color:#5b6370">No previous run recorded for <strong>${escapeHtml(input.application)}</strong> on this machine, so nothing is compared. The next run will show what changed.</td></tr>
-      </table>`;
+    : /**
+       * OMITTED ENTIRELY when there is no previous run of this suite.
+       *
+       * It used to say so — "no previous run recorded … so nothing is compared" —
+       * on the reasoning that an absent section reads as "nothing changed", which
+       * is a claim, while the sentence is a fact. That reasoning held while any
+       * previous run of the application was comparable.
+       *
+       * It stopped holding when the comparison became per SUITE (2026-12-01).
+       * Most suites run far less often than the smoke suite, so the common case
+       * is now a correct "nothing to compare against" block on a mail where
+       * nothing is wrong — a section a reader is taught to skip, which costs more
+       * than the ambiguity it was avoiding.
+       *
+       * The fact is not lost, only moved to where it can be acted on: `notifyRun`
+       * logs which of the two reasons it was, with the suite and the number of
+       * records for this application, on the machine that has both.
+       */
+      '';
 
   // ---- (c) the module table ----
   const modules = moduleRows(run);
@@ -1063,7 +1076,7 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
     </table>
   </td></tr>
 
-  <tr><td style="padding:0 24px">${comparisonBlock}</td></tr>
+  ${comparisonBlock === '' ? '' : `<tr><td style="padding:0 24px">${comparisonBlock}</td></tr>`}
 
   <tr><td style="padding:22px 24px 24px">
     <div style="${FONT};font-size:12px;color:#5b6370;border-top:1px solid #e3e5e8;padding-top:10px">

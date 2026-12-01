@@ -94,6 +94,21 @@ export interface AitpReporterOptions {
    * source that can redirect the run.
    */
   target?: RunTarget;
+  /**
+   * THIS INVOCATION'S `--grep`, resolved by whoever configures the run.
+   *
+   * Passed in for the same reason as `target`, and with the same hazard if it
+   * were not: the reporter runs in the parent process, where `process.argv` IS
+   * the command line, but `playwright.config.ts` has already resolved the value
+   * (a worker's argv carries no grep, so the parent writes its answer into the
+   * environment for them) and a second resolution here could disagree with the
+   * one every other mechanism used.
+   *
+   * It is half of the suite identity in the run history: without it a `@write`
+   * run is compared against the `@smoke` run before it. `undefined` is honest and
+   * costs only the comparison; `''` would claim the run greped nothing.
+   */
+  requestedGrep?: string;
 }
 
 /**
@@ -106,6 +121,8 @@ export default class AitpReporter implements Reporter {
   private readonly log = rootLogger.child('reporter');
   private readonly outputDir: string;
   private readonly liveEndpoint?: string;
+  /** `undefined` when the configuration did not say — see `AitpReporterOptions`. */
+  private readonly requestedGrep?: string;
   private readonly results: TestResult[] = [];
   private run: Run;
   private startedAt = Date.now();
@@ -113,6 +130,7 @@ export default class AitpReporter implements Reporter {
   constructor(options: AitpReporterOptions = {}) {
     this.outputDir = options.outputDir ?? path.join(process.cwd(), 'artifacts', 'reports');
     this.liveEndpoint = options.liveEndpoint ?? process.env.AITP_LIVE_ENDPOINT;
+    this.requestedGrep = options.requestedGrep;
     // null, not undefined: JSON.stringify drops undefined, and an absent field
     // is indistinguishable from a run.json written before targets existed.
     const target = options.target ?? null;
@@ -355,6 +373,10 @@ export default class AitpReporter implements Reporter {
         // from the environment (§AJ) — the body renderer's whole guarantee is that it
         // has no route to one.
         trigger: notifyTrigger(process.env),
+        // Which suite this was, so the mail compares it against the previous run
+        // of the SAME selection rather than whatever ran last on this machine.
+        // From the configuration, not resolved again here.
+        requestedGrep: this.requestedGrep,
         root: path.dirname(path.dirname(this.outputDir)),
         run: this.run,
         application: this.run.target.application,
