@@ -234,9 +234,17 @@ test.describe('ecom write safety: the drawer refuses @unit', () => {
     }
     // And the refusal SAYS which signals disagreed, so a reader is not left
     // thinking the role was simply ignored.
+    // It names WHICH signal disagreed — asserted as the property rather than as
+    // the sentence, so rewording the message does not fail a test about safety.
     const verdict = mayClickInDialogFromSafety('Create', { tabSemantics: true });
-    expect(verdict.why).toContain('tab role');
+    expect(verdict.why).toMatch(/\btab\b/);
     expect(verdict.why).toContain('believes the name');
+    expect(mayClickInDialogFromSafety('Save', { comboboxSemantics: true }).why).toMatch(
+      /\bcombobox\b/,
+    );
+    expect(mayClickInDialogFromSafety('Submit', { inLabelledField: true }).why).toMatch(
+      /labelled field/,
+    );
   });
 
   test('W10: a glyph-only name is still clickable when the ROLE identifies it', () => {

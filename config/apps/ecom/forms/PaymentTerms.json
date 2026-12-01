@@ -3,7 +3,7 @@
   "module": "Payment Terms",
   "entity": "PaymentTerms",
   "dialogTitle": "Create Payment Terms",
-  "probedAt": "2026-11-30T09:58:59.035Z",
+  "probedAt": "2026-12-01T06:47:41.295Z",
   "dismissedBy": "cancel",
   "tabs": [
     {
@@ -59,6 +59,30 @@
       "hasDefault": false,
       "disabled": false,
       "optionCount": null,
+      "tab": null
+    },
+    {
+      "probeId": "d4",
+      "label": "Payment Term Type",
+      "required": true,
+      "requiredFrom": "aria-required",
+      "control": "custom-dropdown",
+      "placeholder": "",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": 7,
+      "tab": null
+    },
+    {
+      "probeId": "d5",
+      "label": "Due Date Rule",
+      "required": true,
+      "requiredFrom": "aria-required",
+      "control": "custom-dropdown",
+      "placeholder": "",
+      "hasDefault": false,
+      "disabled": false,
+      "optionCount": 5,
       "tab": null
     }
   ],

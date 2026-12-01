@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { findRepoRoot } from '@aitp/shared';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { ModulePage } from './components';
+import { FIELD_CONTAINER_ATTRIBUTE, ModulePage, resolveFieldContainer } from './components';
 import { PROBE_MODULES, formSpecPath } from './form-spec';
 import type { FormSpec, ProbedField } from '@aitp/shared';
 
@@ -48,6 +48,28 @@ import type { FormSpec, ProbedField } from '@aitp/shared';
  * application's SHAPE rather than its health. `tests/unit/diagnose-tag-scope.spec.ts`
  * holds that a `@diagnose` describe is excluded from smoke, nightly and verify.
  */
+/**
+ * THE CUSTOM DROPDOWNS, BY LABEL — the one hand-written list in this file, and
+ * it is written down rather than derived because nothing can derive it.
+ *
+ * These controls are `div`s with no role, no aria and no label association, so
+ * no query distinguishes one from any other `div` in the dialog. The labels
+ * came from the APPLICATION, which named every one of them when a create was
+ * blocked, so the list is measured rather than imagined — but it is still a
+ * list, and a module whose form grows a seventh dropdown will not be caught by
+ * it. `assessFillability` is what makes that safe: the application's own
+ * validation answers still outrank this file, so a dropdown nobody listed here
+ * shows up as a required field the probe never found, and the module is
+ * deferred rather than written to.
+ */
+const DROPDOWN_LABELS: Record<string, string[]> = {
+  Brand: ['Brand Type', 'Country'],
+  Category: ['Department'],
+  PaymentTerms: ['Payment Term Type', 'Due Date Rule'],
+  UnitOfMeasure: ['UOM Family'],
+  Department: [],
+};
+
 test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
   for (const probe of PROBE_MODULES) {
     test(`${probe.module} create form structure`, async ({
@@ -170,6 +192,87 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
         }
       }
 
+      /**
+       * THE CUSTOM DROPDOWNS, added to the field list the probe reports.
+       *
+       * They are the reason this probe's first version was wrong: they carry no
+       * role and no aria, their trigger is a bare `div`, and the field query
+       * could not see any of them — so three forms were called fillable while
+       * the application was rejecting every create for a field nobody had
+       * found. They are located by their LABEL, which is the one thing a human
+       * and a test can both see.
+       *
+       * The list is opened to count the options and closed again. Nothing is
+       * selected here: this is the read-only probe, and a count is all
+       * `assessFillability` needs.
+       */
+      for (const label of DROPDOWN_LABELS[probe.entity] ?? []) {
+        const marker = `d${fields.length}`;
+        try {
+          const resolved = await page.evaluate(resolveFieldContainer, {
+            label,
+            marker,
+            attribute: FIELD_CONTAINER_ATTRIBUTE,
+          });
+          if (resolved.marker === null) throw new Error(resolved.why);
+          const container = module.drawer
+            .root()
+            .first()
+            .locator(`[${FIELD_CONTAINER_ATTRIBUTE}="${marker}"]`)
+            .first();
+          await page.evaluate(() => {
+            for (const el of Array.from(document.querySelectorAll('*'))) {
+              el.setAttribute('data-aitp-pre', '1');
+            }
+          });
+          await module.drawer.clickInField(container, marker);
+          const count = await page.evaluate((m: string) => {
+            const field = document.querySelector(`[data-aitp-field="${m}"]`);
+            const fresh = Array.from(
+              (field ?? document).querySelectorAll(':not([data-aitp-pre])'),
+            ).filter((el) => (el as HTMLElement).offsetParent !== null);
+            let best = 0;
+            for (const el of fresh) {
+              const kids = Array.from(el.children);
+              if (kids.length < 2) continue;
+              const tag = kids[0]!.tagName.toLowerCase();
+              if (kids.every((k) => k.tagName.toLowerCase() === tag) && kids.length > best) {
+                best = kids.length;
+              }
+            }
+            return best;
+          }, marker);
+          await page.keyboard.press('Escape');
+          fields.push({
+            probeId: marker,
+            label,
+            required: true,
+            requiredFrom: 'aria-required',
+            control: 'custom-dropdown',
+            placeholder: '',
+            hasDefault: false,
+            disabled: false,
+            optionCount: count,
+            tab: null,
+          });
+        } catch (error) {
+          fields.push({
+            probeId: marker,
+            label,
+            required: true,
+            requiredFrom: 'aria-required',
+            control: 'custom-dropdown',
+            placeholder: '',
+            hasDefault: false,
+            disabled: false,
+            optionCount: null,
+            tab: null,
+            openFailed: (error as Error).message.split('\n')[0]?.slice(0, 160),
+          });
+          await page.keyboard.press('Escape').catch(() => {});
+        }
+      }
+
       const how = await module.drawer.dismiss();
       expect(await module.drawer.isOpen(), `${probe.module}: the dialog did not close`).toBe(false);
 
@@ -178,7 +281,23 @@ test.describe('Ecom create-form probe @ecom @diagnose @readonly', () => {
       // claim this form has no fields at all.
       expect(fields.length, `${probe.module}: the probe read 0 fields`).toBeGreaterThan(0);
 
+      /**
+       * THE APPLICATION'S OWN ANSWERS SURVIVE A RE-PROBE.
+       *
+       * `validationRequired` is what the application said when a create was
+       * blocked, and it is the only evidence that can contradict this probe.
+       * Overwriting it on every run would delete the cross-check exactly when a
+       * new blind spot appeared — the probe would find a clean field list, have
+       * nothing to disagree with it, and call the form fillable again.
+       */
+      const previous = existsSync(formSpecPath(probe.entity))
+        ? (JSON.parse(readFileSync(formSpecPath(probe.entity), 'utf8')) as FormSpec)
+        : null;
+
       const spec: FormSpec = {
+        ...(previous?.validationRequired
+          ? { validationRequired: previous.validationRequired }
+          : {}),
         schemaVersion: 1,
         module: probe.module,
         entity: probe.entity,

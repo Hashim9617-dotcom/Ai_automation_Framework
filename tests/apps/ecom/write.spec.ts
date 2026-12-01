@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { assessFillability, type FormSpec, type ProbedField } from '@aitp/shared';
 import type { Locator } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { ModulePage } from './components';
+import { ModulePage, selectFirstOption } from './components';
 import { PROBE_MODULES, formSpecPath } from './form-spec';
 import {
   AUTO_NUMBER,
@@ -110,7 +110,7 @@ async function stampProbeIds(module: ModulePage, spec: FormSpec): Promise<void> 
         }
         return n;
       },
-      spec.fields.map((f) => f.probeId),
+      stampableFields(spec).map((f) => f.probeId),
     );
 
   /**
@@ -124,11 +124,39 @@ async function stampProbeIds(module: ModulePage, spec: FormSpec): Promise<void> 
    */
   expect(
     applied,
-    `${module.entity}: the live dialog has ${applied} fillable field(s) and the probed spec ` +
-      `has ${spec.fields.length}. The form has changed since it was probed; re-run the ` +
-      'form probe before writing anything.',
-  ).toBe(spec.fields.length);
+    `${module.entity}: the live dialog has ${applied} stampable field(s) and the probed spec ` +
+      `has ${stampableFields(spec).length}. The form has changed since it was probed; re-run ` +
+      'the form probe before writing anything.',
+  ).toBe(stampableFields(spec).length);
 }
+
+/**
+ * The fields that live in the DOM as real inputs, which is what can be stamped.
+ *
+ * A `custom-dropdown` is a `div` with no role and no association to its label,
+ * so it cannot be found by a query and is located by its LABEL at fill time
+ * instead. Counting it here would make the assertion above fail on every form
+ * that has one — which is how a correct guard starts looking like a bug.
+ */
+function stampableFields(spec: FormSpec): ProbedField[] {
+  return spec.fields.filter((field) => field.control !== 'custom-dropdown');
+}
+
+/**
+ * A WRITE IS NEVER RETRIED.
+ *
+ * The first real write run created FOUR records where three were intended:
+ * Playwright retried each failed test, and a `WriteSession` is built per
+ * attempt, so the one-submit budget reset and the second attempt created a
+ * second record. The budget was doing its job within an attempt and had nothing
+ * to say across them.
+ *
+ * `retries: 0` is the fix, and it belongs here rather than in the environment
+ * config: `config/env/ecom.json` sets `retries: 1` for good reasons that apply
+ * to every read-only test, and a write is the one kind of test where a retry is
+ * not a second chance but a second record in somebody else's database.
+ */
+test.describe.configure({ retries: 0 });
 
 test.describe('Ecom master create @ecom @write', () => {
   for (const probe of PROBE_MODULES) {
@@ -176,6 +204,22 @@ test.describe('Ecom master create @ecom @write', () => {
       const typed = new Map<string, string>();
       for (const field of spec.fields) {
         if (!field.required) continue;
+        if (field.control === 'custom-dropdown') {
+          // Located by LABEL and picked by POSITION — the option's text is a
+          // customer's reference data and never enters this test.
+          const picked = await selectFirstOption(
+            page,
+            module.drawer,
+            field.label,
+            `dd${field.probeId}`,
+          );
+          expect(
+            picked.selected,
+            `${probe.module}: picking an option for "${field.label}" did not change the control`,
+          ).toBe(true);
+          typed.set(field.label, `option #${picked.pickedIndex + 1} of ${picked.optionCount}`);
+          continue;
+        }
         const role = field === code ? 'code' : field === name ? 'name' : 'other';
         typed.set(field.label, await fillField(module, field, session.runTag, role));
       }
@@ -258,15 +302,37 @@ test.describe('Ecom master create @ecom @write', () => {
 
       // ---- and the record is really there, found by an EXACT search ----
       await module.open();
+      /**
+       * THE LEDGER IS WRITTEN BEFORE THE VERIFICATION CAN FAIL.
+       *
+       * It used to be written after, and the first real write run showed what
+       * that costs: Units of Measure returned 200 twice, the grid search then
+       * threw, and `recordCreated` was never reached — so two records existed in
+       * the application and NEITHER was in the run's ledger. A record nobody can
+       * find is precisely the outcome this ledger exists to prevent, and it was
+       * the ledger's own ordering that produced it.
+       *
+       * The verification now runs inside a `try` and its result is recorded
+       * either way. A test that cannot confirm its record still FAILS, one
+       * assertion further down — it simply fails having written down what it
+       * created first.
+       */
       const search = module.grid.search().first();
       let verified = false;
-      if ((await search.count()) > 0) {
-        await search.fill(codeValue);
-        await expect(async () => {
-          const text = await module.grid.rows().allInnerTexts();
-          expect(text.join('\n')).toContain(codeValue);
-        }).toPass({ timeout: 15_000 });
-        verified = true;
+      let verifyError: string | null = null;
+      try {
+        if ((await search.count()) > 0) {
+          await search.fill(codeValue);
+          await expect(async () => {
+            const text = await module.grid.rows().allInnerTexts();
+            expect(text.join('\n')).toContain(codeValue);
+          }).toPass({ timeout: 15_000 });
+          verified = true;
+        } else {
+          verifyError = 'the list page has no search box, so an exact lookup was not possible';
+        }
+      } catch (error) {
+        verifyError = (error as Error).message.split('\n')[0]?.slice(0, 160) ?? 'unknown';
       }
 
       const record: CreatedRecord = {
@@ -281,6 +347,12 @@ test.describe('Ecom master create @ecom @write', () => {
         at: new Date().toISOString(),
       };
       recordCreated(testInfo, record);
+      if (verifyError !== null) {
+        testInfo.annotations.push({
+          type: 'created-but-unverified',
+          description: `${probe.module} ${codeValue}: ${verifyError}`,
+        });
+      }
 
       expect(verified, `${probe.module}: ${codeValue} was not found in the grid afterwards`).toBe(
         true,
@@ -329,6 +401,10 @@ test.describe('Ecom master create validation @ecom @write', () => {
 
       for (const field of spec.fields) {
         if (!field.required || field === target) continue;
+        if (field.control === 'custom-dropdown') {
+          await selectFirstOption(page, module.drawer, field.label, `dd${field.probeId}`);
+          continue;
+        }
         await fillField(module, field, session.runTag, field.control === 'text' ? 'code' : 'other');
       }
 

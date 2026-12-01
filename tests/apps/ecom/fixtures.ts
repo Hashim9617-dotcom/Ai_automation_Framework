@@ -609,7 +609,25 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
       // Only when the test body itself passed: a test that already failed has its
       // own reason, and a second error about console noise would bury it.
       if (testInfo.status === 'passed') {
-        await assertNetworkClean(network, testInfo, ecomConsoleErrors, networkGuardMode);
+        /**
+         * A @write TEST IS JUDGED BY ITS OWN, NARROWER RULE.
+         *
+         * This guard asks "did any non-GET reach the application?" and fails if
+         * so — correct for sixty read-only tests and wrong for the three that
+         * exist to send exactly one. The first real write run created a Payment
+         * Terms record successfully and then failed with READ-ONLY VIOLATION
+         * about its own intended write.
+         *
+         * Skipping the write check here is not a relaxation: `write.spec.ts`
+         * judges every non-GET against `write-endpoints.json` — the pinned
+         * endpoint for THAT module, POST only, nothing else — which is strictly
+         * narrower than "no non-GET at all". The 5xx, 4xx and console checks
+         * still run, because none of them is about writing.
+         */
+        const isWrite = testInfo.tags.includes('@write');
+        await assertNetworkClean(network, testInfo, ecomConsoleErrors, networkGuardMode, {
+          writesJudgedElsewhere: isWrite,
+        });
       } else {
         // THE SAME writer the passing path uses. This was a second `attach` with
         // its own name spelling and its own body-versus-file decision — and it is

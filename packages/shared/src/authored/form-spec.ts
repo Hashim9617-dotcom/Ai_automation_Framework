@@ -106,6 +106,18 @@ export interface FormSpec {
  */
 export const FILLABLE_CONTROLS = ['text', 'number', 'textarea', 'checkbox'] as const;
 
+/**
+ * Controls that are fillable ONLY when they have options to pick from.
+ *
+ * `custom-dropdown` is Ecom's own shape — a `div` trigger beside its label and
+ * a `div` list inside the field, with no role or aria anywhere. It is listed
+ * beside the standard two rather than special-cased, because the rule is the
+ * same for all three: a dropdown with no options cannot be filled, and picking
+ * "the first option" of nothing is how a required field gets left empty and the
+ * resulting validation error is blamed on the form.
+ */
+export const DROPDOWN_CONTROLS: readonly string[] = ['select', 'combobox', 'custom-dropdown'];
+
 export interface FillabilityVerdict {
   fillable: boolean;
   /** One sentence naming what blocks it, or why it is fine. */
@@ -172,10 +184,7 @@ export function assessFillability(spec: FormSpec): FillabilityVerdict {
   const awkward = required.filter(
     (field) =>
       !(FILLABLE_CONTROLS as readonly string[]).includes(field.control) &&
-      !(
-        (field.control === 'select' || field.control === 'combobox') &&
-        (field.optionCount ?? 0) > 0
-      ),
+      !(DROPDOWN_CONTROLS.includes(field.control) && (field.optionCount ?? 0) > 0),
   );
   if (awkward.length > 0) {
     return {

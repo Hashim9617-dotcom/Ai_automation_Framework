@@ -375,6 +375,17 @@ export async function assertNetworkClean(
   testInfo: TestInfo,
   consoleErrors: string[],
   mode: NetworkGuardMode = 'enforce',
+  options: {
+    /**
+     * This test's writes are judged by a NARROWER rule somewhere else.
+     *
+     * Set only for a `@write` test, where `write.spec.ts` checks every non-GET
+     * against the module's pinned create endpoint — POST only, that path only.
+     * That is stricter than "no non-GET at all", so skipping the blanket check
+     * here removes nothing. Everything else this function asserts still runs.
+     */
+    writesJudgedElsewhere?: boolean;
+  } = {},
 ): Promise<void> {
   /**
    * A FILE, not an inline body — and that is the whole point of this call.
@@ -430,7 +441,7 @@ export async function assertNetworkClean(
   }
 
   const problems: string[] = [];
-  if (record.writeAttempts.length > 0) {
+  if (record.writeAttempts.length > 0 && options.writesJudgedElsewhere !== true) {
     problems.push(
       `READ-ONLY VIOLATION: ${record.writeAttempts.length} non-GET request(s) reached the ` +
         `application — ${record.writeAttempts.map((r) => `${r.method} ${r.path}`).join(', ')}. ` +

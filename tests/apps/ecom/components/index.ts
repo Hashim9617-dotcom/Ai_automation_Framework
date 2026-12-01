@@ -2,7 +2,11 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { APP_ERROR_RELOAD, appErrorBoundaryMessage, classifyRender } from './app-render';
 import { readableName } from './names';
 import { mayClickInDialog, mayClickOutsideDialog } from './write-safety';
+import { FIELD_CONTAINER_ATTRIBUTE } from './field-container';
 import type { WriteSession } from '../write-session';
+
+export * from './field-container';
+export * from './dropdown';
 
 export * from './app-render';
 export * from './names';
@@ -213,6 +217,65 @@ export class Drawer extends Component {
     });
     if (!verdict.allowed) throw new Error(verdict.why);
     await locator.click();
+  }
+
+  /**
+   * Clicks the control inside a resolved FIELD CONTAINER, or refuses.
+   *
+   * The permission is positional and the component VERIFIES the position rather
+   * than trusting the caller: the container must carry the marker
+   * `resolveFieldContainer` stamped on it, and must contain no submit-shaped
+   * control. A caller passing the dialog itself gets a refusal, because the
+   * dialog contains `Create`.
+   */
+  async clickInField(container: Locator, marker: string): Promise<void> {
+    const stamped = await container.getAttribute(FIELD_CONTAINER_ATTRIBUTE);
+    if (stamped !== marker) {
+      throw new Error(
+        `refusing to click inside an element that is not a resolved field container ` +
+          `(expected ${FIELD_CONTAINER_ATTRIBUTE}="${marker}", found ${JSON.stringify(stamped)}).`,
+      );
+    }
+    const submitInside = await container
+      .locator('button,[role="button"]')
+      .filter({ hasText: /^\s*(create|save|submit|approve|confirm|post|send)\b/i })
+      .count();
+    if (submitInside > 0) {
+      throw new Error(
+        'refusing to click inside a container that holds a submit-shaped control: that is the ' +
+          'form, not a field. The whole safety argument for a positional permission is that a ' +
+          'field container provably cannot submit.',
+      );
+    }
+    /**
+     * The control is the label's SIBLING, and it is often a bare `div` — see
+     * `field-container.ts` for the measured markup. A selector listing clickable
+     * tags finds nothing here and silently falls through to another field's
+     * input, which is exactly what four earlier runs did.
+     */
+    const trigger = container.locator(':scope > *:not(label)').first();
+    const name = ((await trigger.innerText().catch(() => '')) || '').trim();
+    const verdict = mayClickInDialog(name, { inLabelledField: true });
+    if (!verdict.allowed) throw new Error(verdict.why);
+    // BOUNDED. A field control that cannot be clicked is a finding to report,
+    // not a reason for a probe over five modules to spend twenty seconds per
+    // field discovering it.
+    await trigger.click({ timeout: 5_000 });
+  }
+
+  /**
+   * Clicks an OPTION in an open list, or refuses.
+   *
+   * An option is permitted by its role, like a tab and a combobox — it chooses a
+   * value and submits nothing. A list item with no option role is still checked
+   * against the submit-shaped names, so a portal containing a `Save` row cannot
+   * be picked through.
+   */
+  async clickOption(option: Locator): Promise<void> {
+    const name = ((await option.innerText().catch(() => '')) || '').trim();
+    const verdict = mayClickInDialog(name, { comboboxSemantics: true });
+    if (!verdict.allowed) throw new Error(verdict.why);
+    await option.click({ timeout: 5_000 });
   }
 
   /**

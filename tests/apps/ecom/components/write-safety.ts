@@ -58,6 +58,13 @@ export const DIALOG_ALLOWED = [
  */
 const SUBMIT_SHAPED = /^(create|save|submit|approve|confirm|post|send)\b/i;
 
+/** Which structural fact permitted (or would have permitted) a click. */
+function describeEvidence(evidence: DialogClickEvidence): string {
+  if (evidence.tabSemantics) return 'a tab, which selects which panel is shown';
+  if (evidence.comboboxSemantics) return 'a combobox, which opens a list of choices';
+  return 'inside a labelled field container, which holds no submit control';
+}
+
 export interface DialogClickVerdict {
   allowed: boolean;
   /** Why, in words a spec author can act on. Always present. */
@@ -88,6 +95,24 @@ export interface DialogClickEvidence {
   tabSemantics?: boolean;
   /** The element carries `role="combobox"` (or opens a listbox). */
   comboboxSemantics?: boolean;
+  /**
+   * The element is inside a FIELD CONTAINER — an ancestor that holds a visible
+   * label and does NOT contain any submit-shaped control.
+   *
+   * This is the positional rule, and it is the one that lets a read-only walk
+   * drive this application's custom dropdowns. Ecom's required dropdowns carry
+   * no `role`, no `aria-haspopup` and no `aria-expanded`: measured on
+   * 2026-11-30, they are a `<button>` and a portalled list, indistinguishable
+   * BY ATTRIBUTE from any other button in the dialog. Nothing textual or
+   * role-based can identify them, so what identifies them is WHERE THEY ARE.
+   *
+   * The second half of the definition is what makes it narrow enough to be
+   * worth having: a container that contains a submit control is not a field
+   * container, it is the form. The component checks that in the DOM at click
+   * time rather than taking a caller's word for it, which is why this is
+   * evidence and not a parameter.
+   */
+  inLabelledField?: boolean;
 }
 
 /**
@@ -112,7 +137,10 @@ export function mayClickInDialog(
    * human can read it. That is the opposite of the reasoning below, where an
    * unreadable name IS the problem because nothing else identifies the control.
    */
-  const structural = evidence.tabSemantics === true || evidence.comboboxSemantics === true;
+  const structural =
+    evidence.tabSemantics === true ||
+    evidence.comboboxSemantics === true ||
+    evidence.inLabelledField === true;
   if (structural) {
     /**
      * A ROLE DOES NOT OUTRANK A SUBMIT-SHAPED NAME.
@@ -128,18 +156,13 @@ export function mayClickInDialog(
       return {
         allowed: false,
         why:
-          `refusing to click "${name}" inside a dialog even though it carries a ` +
-          `${evidence.tabSemantics ? 'tab' : 'combobox'} role. The role says it cannot submit ` +
-          'and the name says it does; where those disagree this suite believes the name, ' +
-          'because the two mistakes do not cost the same.',
+          `refusing to click "${name}" inside a dialog even though it is ${describeEvidence(
+            evidence,
+          )}. That says it cannot submit and the name says it does; where those disagree this ` +
+          'suite believes the name, because the two mistakes do not cost the same.',
       };
     }
-    return {
-      allowed: true,
-      why: evidence.tabSemantics
-        ? 'a tab selects which panel is shown; it submits nothing'
-        : 'a combobox opens a list of choices; it submits nothing',
-    };
+    return { allowed: true, why: `${describeEvidence(evidence)}; it submits nothing` };
   }
 
   if (name === '') {

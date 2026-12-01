@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
+import { findRepoRoot } from '@aitp/shared';
+import { stripComments } from '../support/strip-comments';
 import {
   ECOM_WRITE_HOST,
   WRITE_OPT_IN_VAR,
@@ -206,6 +210,65 @@ test.describe('the write session @unit', () => {
     // ...and the refusal did NOT spend the budget, or a wrong-module attempt would
     // silently disarm the real one.
     expect(session.remaining()).toBe(1);
+  });
+});
+
+test.describe('what the first real write run cost @unit', () => {
+  const ROOT = findRepoRoot();
+  const writeSpec = stripComments(
+    readFileSync(path.join(ROOT, 'tests', 'apps', 'ecom', 'write.spec.ts'), 'utf8'),
+  );
+
+  test('WR1: a write test is never RETRIED', () => {
+    // wrong: inheriting `retries: 1` from the environment config, which is right
+    // for sixty read-only tests and catastrophic for three write ones. Measured
+    // 2026-12-01 on the first real run: every failed create was retried, a
+    // `WriteSession` is built per ATTEMPT so the one-submit budget reset, and
+    // FOUR records were created where three were intended. The budget was doing
+    // its job within an attempt and had nothing to say across them.
+    expect(
+      writeSpec,
+      'write.spec.ts no longer pins retries to 0 — a failed create will be retried, and a ' +
+        "retried create is a second record in somebody else's database",
+    ).toMatch(/describe\.configure\(\{\s*retries:\s*0\s*\}\)/);
+  });
+
+  test('WR2: the ledger is written BEFORE the verification that can fail', () => {
+    // wrong: recording after the grid check, which is what it did. Units of
+    // Measure returned 200 twice, the grid search then threw, `recordCreated`
+    // was never reached — and two records existed in the application with
+    // NEITHER in the run's ledger. A record nobody can find is the one outcome
+    // this ledger exists to prevent, produced by the ledger's own ordering.
+    const record = writeSpec.indexOf('recordCreated(testInfo, record)');
+    const assertVerified = writeSpec.indexOf('was not found in the grid afterwards');
+    expect(record, 'the ledger write is gone').toBeGreaterThan(0);
+    expect(assertVerified, 'the verification assertion is gone').toBeGreaterThan(0);
+    expect(
+      record,
+      'the ledger is written AFTER the assertion that can throw — a 2xx whose verification ' +
+        'fails would leave a record in the application and nothing in the ledger',
+    ).toBeLessThan(assertVerified);
+  });
+
+  test('WR3: the read-only write check is skipped ONLY for a @write test', () => {
+    // wrong: the fixture applying "no non-GET reached the application" to a test
+    // whose whole purpose is to send one. The first run created a Payment Terms
+    // record successfully and then failed with READ-ONLY VIOLATION about its own
+    // intended write.
+    //
+    // §W — and the silence has to be narrow. The skip is keyed on the tag, so a
+    // read-only test still gets the blanket check; and it is not a relaxation,
+    // because write.spec.ts judges every non-GET against the module's pinned
+    // endpoint, which is stricter than "none at all".
+    const fixtures = stripComments(
+      readFileSync(path.join(ROOT, 'tests', 'apps', 'ecom', 'fixtures.ts'), 'utf8'),
+    );
+    expect(fixtures).toMatch(/tags\.includes\('@write'\)/);
+    expect(fixtures).toMatch(/writesJudgedElsewhere/);
+    // And the narrower judgement really is in the write spec.
+    expect(writeSpec, "nothing judges a write test's requests any more").toMatch(
+      /judgeWriteRequest/,
+    );
   });
 });
 
