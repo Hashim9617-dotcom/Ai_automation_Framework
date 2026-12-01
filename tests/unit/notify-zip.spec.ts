@@ -324,7 +324,22 @@ test.describe('the report archive @unit', () => {
     // header field, so an extra key is the strongest form the input can take: it
     // must be IGNORED rather than serialised into some unexpected column.
     const dir = scratch();
-    const secret = `AITP-URL-SECRET-${Math.random().toString(36).slice(2)}`;
+    /**
+     * TWO SHAPES, and the digit-free one is here because it found a real hole.
+     *
+     * This was one secret, `AITP-URL-SECRET-` plus `Math.random().toString(36)`
+     * — which usually contains a digit and one run in several does not. The run
+     * that did not FAILED, correctly: the id rule required a digit, so the
+     * digit-free token was not templated and reached the CSV verbatim.
+     *
+     * A randomly-shaped fixture that passes most of the time is worse than
+     * either outcome: it hides the hole AND it makes the suite look flaky when
+     * it finally reports one. Both shapes are now planted every run.
+     */
+    const nonce = Math.random().toString(36).slice(2);
+    const withDigit = `AITP-URL-SECRET-9${nonce}`;
+    const withoutDigit = 'AITP-URL-SECRET-kntplientim';
+    const secret = withDigit;
     try {
       const csv = apiCallsCsv(
         summariseEndpoints([
@@ -333,6 +348,8 @@ test.describe('the report archive @unit', () => {
             requests: [
               { method: 'GET', path: `/api/tax?token=${secret}`, status: 200, sameOrigin: true },
               { method: 'GET', path: `/api/reset/${secret}`, status: 200, sameOrigin: true },
+              // The digit-free shape, in a path segment — the case that got out.
+              { method: 'GET', path: `/api/reset/${withoutDigit}`, status: 200, sameOrigin: true },
               {
                 method: 'GET',
                 path: '/api/tax',
@@ -350,6 +367,11 @@ test.describe('the report archive @unit', () => {
       writeFileSync(path.join(dir, 'run.json'), '{"marker":"present"}', 'utf8');
 
       expect(csv, 'the planted secret is in api-calls.csv').not.toContain(secret);
+      expect(
+        csv,
+        'the DIGIT-FREE secret is in api-calls.csv — the id rule required a digit, and this ' +
+          'is the shape that got out when the random nonce happened not to have one',
+      ).not.toContain(withoutDigit);
 
       /**
        * And it is absent from the DECOMPRESSED bundle, not from the raw bytes.

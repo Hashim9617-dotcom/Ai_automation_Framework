@@ -101,6 +101,35 @@ test.describe('path templating @unit', () => {
     expect(templatePath('/api/v1/tax')).toBe('/api/v1/tax');
   });
 
+  test('N4b: a DIGIT-FREE opaque token is an id too, and a route name still is not', () => {
+    // wrong: requiring a digit, which is what the rule did. `Z6b` plants
+    // `AITP-URL-SECRET-` plus a random base-36 nonce — usually containing a
+    // digit, and one run in several not — and the run without one FAILED,
+    // correctly: the token was not templated and reached api-calls.csv verbatim.
+    //
+    // The discriminator is a hyphen AND a capital together, which no route name
+    // in this application's style has: segments are lower-kebab or PascalCase,
+    // and an opaque token is routinely both at once. Measured against the 46
+    // distinct path segments every archived run has produced — zero flagged.
+    expect(isIdLike('AITP-URL-SECRET-kntplientim')).toBe(true);
+    expect(isIdLike('AITP-URL-SECRET-9kntplient')).toBe(true);
+    expect(templatePath('/api/reset/AITP-URL-SECRET-kntplientim')).toBe('/api/reset/:id');
+
+    // §W — the real segments, which must all survive. Lower-kebab has the
+    // hyphen and no capital; PascalCase has the capital and no hyphen.
+    for (const real of [
+      'purchase-orders',
+      'goods-receipt-notes',
+      'attribute-sets',
+      'GetLovListByLovTypeCode',
+      'GetDataByQuery',
+      'ECommerceERP',
+      'PurchaseRequisition',
+    ]) {
+      expect(isIdLike(real), `${real} must not read as an id`).toBe(false);
+    }
+  });
+
   test('N5: mixed paths template only the id-shaped segments', () => {
     // wrong: an all-or-nothing rule. The endpoint's own name is what makes the row
     // worth reading, so a template that lost `lines` with the number would collapse

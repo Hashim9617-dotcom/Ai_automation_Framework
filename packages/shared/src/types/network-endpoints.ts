@@ -105,7 +105,31 @@ export function isIdLike(segment: string): boolean {
   if (ALL_DIGITS.test(segment)) return true;
   if (GUID.test(segment)) return true;
   if (LONG_HEX.test(segment)) return true;
-  return TOKEN_SHAPED.test(segment) && /\d/.test(segment);
+  if (!TOKEN_SHAPED.test(segment)) return false;
+  if (/\d/.test(segment)) return true;
+  /**
+   * A HYPHEN AND A CAPITAL TOGETHER, which no route name in this style has.
+   *
+   * The digit requirement above let a digit-free token through, and `Z6b`
+   * caught it only by chance: its planted secret is `AITP-URL-SECRET-` plus
+   * `Math.random().toString(36)`, which usually contains a digit and one run in
+   * several does not. That run failed, and it was right to — the secret reached
+   * `api-calls.csv` verbatim.
+   *
+   * A route segment is either lower-kebab (`purchase-orders`,
+   * `goods-receipt-notes`) or PascalCase (`GetLovListByLovTypeCode`,
+   * `ECommerceERP`). An opaque token is routinely both at once. Measured rather
+   * than assumed: this clause flags ZERO of the 46 distinct path segments this
+   * application has produced across every archived run, and catches the planted
+   * secret with or without digits.
+   *
+   * It is still best effort, and the boundary is stated rather than implied: a
+   * long, digit-free, single-case string in a path is indistinguishable from a
+   * route name, and nothing here will redact one. The guarantees that do not
+   * depend on shape are the ones worth leaning on — the query is dropped whole,
+   * and headers and bodies are never read.
+   */
+  return segment.includes('-') && /[A-Z]/.test(segment);
 }
 
 /**
