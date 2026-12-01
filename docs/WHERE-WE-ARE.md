@@ -590,7 +590,7 @@ notepad .env       # fill in the variables below, then save
 
 pnpm.cmd test:unit                # sanity check — no browser, no network
 pnpm.cmd auth                     # interactive login, saves a session
-pnpm.cmd test --project=chromium --grep @smoke
+pnpm.cmd test --project=chromium --grep "@smoke"
 ```
 
 See also [`SETUP-NEW-MACHINE.md`](../SETUP-NEW-MACHINE.md) at the repo root

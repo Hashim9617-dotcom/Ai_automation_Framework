@@ -421,7 +421,7 @@ export const test = base.extend<EcomFixtures, EcomWorkerFixtures>({
         throw new Error(
           `worker ${workerInfo.workerIndex} signed in but its sessionStorage was EMPTY — ` +
             'nothing to seed, so every test would sign in again. The application has ' +
-            'changed where it keeps its session; re-run `--grep @diagnose` to see what it ' +
+            'changed where it keeps its session; re-run `--grep "@diagnose"` to see what it ' +
             'holds now.',
         );
       }

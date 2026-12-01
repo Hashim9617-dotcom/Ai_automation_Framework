@@ -345,7 +345,7 @@ export default defineConfig<AitpProjectOptions>({
      * `process.argv` is the real command line; a worker's is not, and
      * `config.grep` is the config's own value rather than the CLI's filter.
      *
-     * The ecom write gate needs an explicit `--grep @write` as a second signal
+     * The ecom write gate needs an explicit `--grep "@write"` as a second signal
      * beside its opt-in variable, so that a scheduled suite running in a shell
      * where the variable happens to be set cannot start writing.
      */

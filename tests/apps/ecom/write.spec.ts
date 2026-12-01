@@ -25,7 +25,7 @@ import { escapedMessage } from './rehearsal';
  * exactly as it was: these tests carry `@write` and nothing else, so no smoke,
  * nightly or diagnose selector can collect them, and `checkWriteGate` refuses
  * unless the application, the environment, the resolved HOST, an explicit
- * variable and an explicit `--grep @write` all agree.
+ * variable and an explicit `--grep "@write"` all agree.
  *
  * ## What decides which modules get a positive create
  *

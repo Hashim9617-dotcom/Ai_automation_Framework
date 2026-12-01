@@ -35,10 +35,16 @@ pnpm.cmd auth            # once — a headed browser opens, you sign in, session
 pnpm.cmd test --project=chromium
 ```
 
+> **Quote the grep value.** In PowerShell a bare `@smoke` is SPLATTING syntax —
+> it expands a variable named `smoke`, which does not exist, so the argument
+> vanishes and Playwright answers `'--grep <grep>' argument missing`. The error
+> names the flag rather than the value, so it reads as a Playwright problem and
+> is not one. `--grep "@smoke"` is correct in PowerShell, cmd and bash alike.
+
 Faster feedback loop while you're triaging:
 
 ```powershell
-pnpm.cmd test --project=chromium --grep @smoke     # 6 tests, ~1 min
+pnpm.cmd test --project=chromium --grep "@smoke"   # 6 tests, ~1 min
 pnpm.cmd test --project=chromium --headed          # watch it work
 pnpm.cmd test:report                               # open the HTML report
 ```
@@ -88,7 +94,7 @@ trusting the label, because labels and behaviour drift apart.
 Three tests actually create data. They are skipped unless you opt in:
 
 ```powershell
-$env:ALLOW_WRITES="true"; pnpm.cmd test --project=chromium --grep @write
+$env:ALLOW_WRITES="true"; pnpm.cmd test --project=chromium --grep "@write"
 ```
 
 They create a workspace, a role and a user, each with a unique generated name

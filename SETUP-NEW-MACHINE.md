@@ -72,7 +72,7 @@ other form refuses and says so.
 ## 5. Run against DMS
 
 ```powershell
-pnpm.cmd test --project=chromium --grep @smoke
+pnpm.cmd test --project=chromium --grep "@smoke"
 ```
 
 The `setup` project logs in automatically from `.env` before the tests run — no

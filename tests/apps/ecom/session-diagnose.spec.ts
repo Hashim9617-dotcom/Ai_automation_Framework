@@ -65,7 +65,7 @@ import { ModulePage } from './components';
  *
  * ## Not part of the smoke run
  *
- * Tagged `@diagnose`, never `@smoke`, so `--grep @smoke` collects the smoke tests and
+ * Tagged `@diagnose`, never `@smoke`, so `--grep "@smoke"` collects the smoke tests and
  * not these. It stays in the tree rather than being deleted after one use, because a
  * measurement nobody can repeat is a claim.
  *

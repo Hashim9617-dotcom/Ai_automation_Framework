@@ -138,8 +138,16 @@ test.describe('a @diagnose spec is excluded from every scheduled run @unit', () 
         scripts: Record<string, string>;
       }
     ).scripts;
-    expect(scripts['test:smoke:live'], 'the live smoke command no longer greps a tag').toContain(
-      '--grep @smoke',
+    // Matched as a PATTERN rather than the literal `--grep @smoke` it was. The
+    // expectation moved on 2026-12-01 because the script's value gained quotes —
+    // an unquoted `@smoke` is PowerShell splatting and the argument disappears
+    // (`tests/unit/grep-quoting.spec.ts`) — and an expectation that moves is a
+    // test being silenced unless the property survives the move (§X). It does:
+    // the property is "this command selects by tag", and quoting the value is
+    // the only difference this tolerates. A command that stopped greping, or
+    // greped a different tag, still fails here.
+    expect(scripts['test:smoke:live'], 'the live smoke command no longer greps a tag').toMatch(
+      /--grep[= ]["']?@smoke["']?/,
     );
 
     const jenkins = readFileSync(path.join(ROOT, 'infra', 'jenkins', 'Jenkinsfile'), 'utf8');

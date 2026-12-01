@@ -7,7 +7,7 @@ import { FileExplorerPage } from './pages/file-explorer.page';
  * Everything here is read-only except the last block, which is gated behind
  * ALLOW_WRITES so a normal run never creates data in your QA environment:
  *
- *   $env:ALLOW_WRITES="true"; pnpm.cmd test --grep @write
+ *   $env:ALLOW_WRITES="true"; pnpm.cmd test --grep "@write"
  */
 const ALLOW_WRITES = process.env.ALLOW_WRITES === 'true';
 

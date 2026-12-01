@@ -292,6 +292,12 @@ const COVERED = [
   // tested only on the case that passes is rule 2 guarding real records in an
   // environment other people are using.
   'tests/unit/ecom-write-gate.spec.ts',
+  // Added 2026-12-01 with MAIL-POLISH. Q1 reports "no offenders", which is also
+  // what a scan over the wrong file list would report — so its emptiness is
+  // asserted beside two occurrences in real tracked files that it MUST still
+  // find (§AA), and Q3 is the scope half, because a guard that flags
+  // `['--grep', '@write']` is a guard somebody deletes.
+  'tests/unit/grep-quoting.spec.ts',
 ];
 
 /**

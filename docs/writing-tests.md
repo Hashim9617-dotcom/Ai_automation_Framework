@@ -86,7 +86,10 @@ has to re-derive the locator.
 | `@<feature>`  | Feature area, e.g. `@auth`, `@pim`.        |
 
 Tags are also how the AI Command Box finds tests, so they earn their keep twice.
-Run a subset with `pnpm exec playwright test --grep @smoke`.
+Run a subset with `pnpm exec playwright test --grep "@smoke"`. **Quote the
+value**: in PowerShell a bare `@smoke` is splatting syntax, the argument
+disappears, and Playwright answers `'--grep <grep>' argument missing` — an error
+that names the flag and not the real cause.
 
 ## Test data
 
