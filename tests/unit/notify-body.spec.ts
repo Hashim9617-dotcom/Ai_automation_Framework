@@ -10,6 +10,7 @@ import {
   describeTarget,
   emptySummary,
   findRepoRoot,
+  splitTraffic,
   summariseEndpoints,
   type Run,
   type TestResult,
@@ -221,12 +222,17 @@ test.describe('the report email body @unit', () => {
           {
             module: 'Tax',
             requests: [
+              // A BUSY API CALL, not a bundle. It was a static bundle until the
+              // table became API traffic only — a path that can no longer be in
+              // one, so the fixture would have been testing the ordering of a row
+              // production cannot produce (§AK).
               ...Array.from({ length: 40 }, () => ({
                 method: 'GET',
-                path: '/static/app.js',
+                path: '/api/items/list',
                 status: 200,
                 sameOrigin: true,
                 durationMs: 5,
+                resourceType: 'xhr',
               })),
               { method: 'GET', path: '/api/tax/9', status: 500, sameOrigin: true, durationMs: 90 },
             ],
@@ -239,7 +245,7 @@ test.describe('the report email body @unit', () => {
     expect(html).toContain('API calls');
     // The failing endpoint's row comes BEFORE the busy one in the document.
     expect(html.indexOf('/api/tax/:id')).toBeGreaterThan(-1);
-    expect(html.indexOf('/api/tax/:id')).toBeLessThan(html.indexOf('/static/app.js'));
+    expect(html.indexOf('/api/tax/:id')).toBeLessThan(html.indexOf('/api/items/list'));
     // Counts and the status mix are both there, in the agreed shape.
     expect(html).toContain(`500${'×'}1`);
     expect(html).toContain(`200${'×'}40`);
@@ -248,7 +254,7 @@ test.describe('the report email body @unit', () => {
 
     const text = renderReportEmailText(inputOf(run));
     expect(text).toContain('API CALLS');
-    expect(text.indexOf('/api/tax/:id')).toBeLessThan(text.indexOf('/static/app.js'));
+    expect(text.indexOf('/api/tax/:id')).toBeLessThan(text.indexOf('/api/items/list'));
     expect(text).not.toContain('/api/tax/9');
   });
 
@@ -285,6 +291,83 @@ test.describe('the report email body @unit', () => {
     const small = runOf([resultOf({ id: 't1', title: 'Tax › TAX-001 list loads' })]);
     small.network = { ...run.network, endpoints: boundEndpoints(summariseEndpoints([])) };
     expect(renderReportEmailHtml(inputOf(small))).not.toContain('more in api-calls.csv');
+  });
+
+  test('B33: the assets the table leaves out are stated, with their failures named', () => {
+    // wrong: a table that silently holds API calls only. A reader who knows the
+    // suite loaded nine pages, and sees three rows, cannot tell that the bundles
+    // were counted from that they were lost — and a 404 on a font, which used to
+    // be a row, would be in neither the table nor the mail. The two classes are
+    // separate lines on purpose: "static assets: 12" that includes the page loads
+    // is a confident wrong statement.
+    const run = runOf([resultOf({ id: 't1', title: 'Tax › TAX-001 list loads' })]);
+    const split = splitTraffic([
+      {
+        module: 'Tax',
+        requests: [
+          {
+            method: 'GET',
+            path: '/api/tax',
+            status: 200,
+            sameOrigin: true,
+            durationMs: 9,
+            resourceType: 'xhr',
+          },
+          ...Array.from({ length: 11 }, () => ({
+            method: 'GET',
+            path: '/assets/app-9f2a.js',
+            status: 200,
+            sameOrigin: true,
+            durationMs: 5,
+            resourceType: 'script',
+          })),
+          {
+            method: 'GET',
+            path: '/assets/icons.woff',
+            status: 404,
+            sameOrigin: true,
+            durationMs: 3,
+            resourceType: 'font',
+          },
+          {
+            method: 'GET',
+            path: '/admin/domains/Tax',
+            status: 200,
+            sameOrigin: true,
+            durationMs: 400,
+            resourceType: 'document',
+          },
+        ],
+      },
+    ]);
+    run.network = {
+      totalRequests: 14,
+      byStatus: { '200': 13, '404': 1 },
+      appByStatus: { '200': 13, '404': 1 },
+      thirdPartyByStatus: {},
+      appWriteAttempts: 0,
+      topFailingEndpoints: [],
+      testsReporting: 1,
+      endpoints: boundEndpoints(split.api, { assets: split.assets, other: split.other }),
+    };
+
+    const html = renderReportEmailHtml(inputOf(run));
+    // The table itself holds the API call and NOT the bundle — the discriminating
+    // half, since the sentences below would read the same either way.
+    expect(html).toContain('/api/tax');
+    expect(html).not.toContain('/assets/app-9f2a.js');
+    // 12 asset requests, one of which failed, so the line names it rather than
+    // claiming 2xx/304.
+    expect(html).toContain('Static assets: 12 requests');
+    expect(html).toContain('GET /assets/icons.woff → 404 ×1');
+    expect(html).not.toContain('Static assets: 12 requests, all 2xx/304');
+    // Page loads are their own line, and they ARE clean here.
+    expect(html).toContain('Page loads and other requests: 1 requests, all 2xx/304.');
+    // The plain-text reader gets the same account, from the same function.
+    const text = renderReportEmailText(inputOf(run));
+    expect(text).toContain('Static assets: 12 requests');
+    expect(text).toContain('GET /assets/icons.woff → 404 ×1');
+    expect(text).toContain('Page loads and other requests: 1 requests, all 2xx/304.');
   });
 
   test('B24: a write run lists what it CREATED, with the code as stored', () => {
@@ -455,8 +538,14 @@ test.describe('the report email body @unit', () => {
     // sentences to a reader deciding whether to go looking for a problem.
     const run = runOf([resultOf({ id: 't1', title: 'Tax › TAX-001 list loads' })]);
     const html = renderReportEmailHtml(inputOf(run));
-    expect(html).toContain('No endpoint records in this run');
-    expect(renderReportEmailText(inputOf(run))).toContain('No endpoint records in this run');
+    expect(html).toContain('No API calls recorded in this run');
+    expect(renderReportEmailText(inputOf(run))).toContain('No API calls recorded in this run');
+    // AND NOT A WORD ABOUT ASSETS. The table excludes them from 2026-12-01, so the
+    // obvious mistake arrives here: a run with no records at all printing "static
+    // assets: 0 requests", which is a measurement nobody took (B33 is the half
+    // where the tally exists and must be printed).
+    expect(html).not.toContain('Static assets');
+    expect(renderReportEmailText(inputOf(run))).not.toContain('Static assets');
   });
 
   test('B1: it contains no construct Outlook silently drops', () => {

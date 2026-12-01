@@ -39,6 +39,96 @@ export interface EndpointRequestInput {
    * rather than being assigned a category it never had.
    */
   origin?: unknown;
+  /**
+   * Playwright's `request.resourceType()` — `xhr`, `script`, `stylesheet`, …
+   *
+   * ABSENT on every record written before 2026-12-01, and absent is NOT "a
+   * static asset": such a record genuinely did not know, so `trafficKindOf`
+   * answers `other` for it unless the origin settles the question.
+   */
+  resourceType?: unknown;
+}
+
+/**
+ * WHAT KIND OF TRAFFIC A REQUEST WAS, so the API table is about the API.
+ *
+ * The table used to hold every response the run saw, which on this application
+ * is mostly the shell's own bundles: content-hashed `.js` and `.css`, fonts,
+ * icons. 18 rows for a four-test run, 3 of them API calls. A reader scanning for
+ * "what did the application answer" has to find them first, and `api-calls.csv`
+ * — the file that travels in the mail — carried the same mixture.
+ *
+ * ## `api` is two conditions, not one
+ *
+ * `xhr` and `fetch` are what a page uses to call a backend. The resource type
+ * alone is not enough: a request to an origin the application DECLARES as its
+ * API is API traffic whatever the browser labelled it, and that is the half that
+ * matters here because Ecom's backend is on another host — the same finding that
+ * made the read-only guards miss it entirely.
+ *
+ * ## `asset` is an enumeration of resource types, and `other` is the rest
+ *
+ * Deliberately not a path-suffix list. `.js` is a suffix a route can have, a
+ * content-hashed bundle may not end in one, and the browser already knows what
+ * it asked for — reading the structural answer instead of matching strings is
+ * the same choice as the Unicode-category scan in `invisible-characters`.
+ *
+ * `other` is the honest bucket for a page navigation (`document`), a websocket,
+ * and a record whose kind was never recorded. It is NOT folded into `asset`,
+ * because a line reading "static assets: 12" that includes the page loads is a
+ * confident wrong statement, and page loads are the requests somebody would ask
+ * about next.
+ */
+export type TrafficKind = 'api' | 'asset' | 'other';
+
+/** What a page uses to call a backend. */
+const API_RESOURCE_TYPES = new Set(['xhr', 'fetch']);
+
+/** What a browser downloads in order to render — js, css, fonts, images, media. */
+const ASSET_RESOURCE_TYPES = new Set([
+  'stylesheet',
+  'image',
+  'font',
+  'script',
+  'media',
+  'texttrack',
+  'manifest',
+]);
+
+export function trafficKindOf(entry: {
+  resourceType?: unknown;
+  origin: RequestOrigin;
+}): TrafficKind {
+  const type = typeof entry.resourceType === 'string' ? entry.resourceType : '';
+  if (API_RESOURCE_TYPES.has(type)) return 'api';
+  // A declared API origin is API traffic whatever the browser called it. Checked
+  // SECOND so an explicit xhr/fetch is never reclassified, and BEFORE assets so a
+  // script served from the API host is not counted as a bundle.
+  if (entry.origin === 'api') return 'api';
+  if (ASSET_RESOURCE_TYPES.has(type)) return 'asset';
+  return 'other';
+}
+
+/**
+ * The requests that are NOT in the table, counted rather than dropped.
+ *
+ * A count and a status mix, which is all a reader needs to know nothing is being
+ * hidden — plus the FAILING ones in full, because "all 2xx/304" is the whole
+ * claim and a 404 on a font is a real finding somebody should see.
+ */
+export interface TrafficTally {
+  requests: number;
+  byStatus: Record<string, number>;
+  /** Every distinct failing request (4xx/5xx), templated, capped by the caller. */
+  failures: Array<{ method: string; api: string; status: number; calls: number }>;
+}
+
+/** The three classes of one run's traffic: the table, and the two it leaves out. */
+export interface TrafficSplit {
+  /** The API table — `summariseEndpoints` over the API traffic only. */
+  api: EndpointRow[];
+  assets: TrafficTally;
+  other: TrafficTally;
 }
 
 /** One test's records, with the module the reporter resolved for it. */
@@ -154,6 +244,8 @@ interface Valid {
   sameOrigin: boolean;
   origin: RequestOrigin;
   durationMs: number;
+  /** What the browser asked for, or `''` on a record written before it was kept. */
+  resourceType: string;
 }
 
 /**
@@ -294,6 +386,9 @@ function validate(entry: EndpointRequestInput): Valid | null {
     sameOrigin,
     origin: originOfRecord({ origin: entry.origin, sameOrigin }),
     durationMs: duration,
+    // '' rather than a guess. A record from before the field existed does not
+    // get to be classified as an asset by default (see `trafficKindOf`).
+    resourceType: typeof entry.resourceType === 'string' ? entry.resourceType : '',
   };
 }
 
@@ -406,6 +501,82 @@ export function summariseEndpoints(perTest: ReadonlyArray<EndpointTestInput>): E
     .sort(compareEndpoints);
 }
 
+/** How many failing non-API requests a tally lists before it stops. */
+export const MAX_TALLIED_FAILURES = 10;
+
+/**
+ * ONE PASS, THREE CLASSES: the API table, and the two it leaves out.
+ *
+ * The entry point the reporter uses, rather than `summariseEndpoints` over
+ * everything. Both exist because the aggregation is worth testing on its own, but
+ * only one of them is the answer to "what goes in the table" — and a caller that
+ * reaches for the other gets the old mixture back, silently. Said here because
+ * that is the drift to watch, and `R6` in `tests/unit/network-endpoints.spec.ts`
+ * is what asserts the reporter uses this one.
+ *
+ * Every request is counted in exactly one class, so the three totals add up to
+ * what the run saw. That is the property to keep: a reader must be able to see
+ * that nothing was dropped, which is the difference between excluding assets and
+ * hiding them.
+ */
+export function splitTraffic(perTest: ReadonlyArray<EndpointTestInput>): TrafficSplit {
+  const api: EndpointTestInput[] = [];
+  const tallies: Record<'asset' | 'other', TrafficTally> = {
+    asset: { requests: 0, byStatus: {}, failures: [] },
+    other: { requests: 0, byStatus: {}, failures: [] },
+  };
+  // Failures are de-duplicated per class on the templated path, so one broken
+  // font requested on 29 modules is one line that says 29 rather than 29 lines.
+  const failures: Record<
+    'asset' | 'other',
+    Map<string, { method: string; api: string; status: number; calls: number }>
+  > = { asset: new Map(), other: new Map() };
+
+  for (const test of perTest) {
+    const keep: EndpointRequestInput[] = [];
+    for (const raw of test.requests) {
+      const request = validate(raw);
+      if (!request) continue;
+      const kind = trafficKindOf(request);
+      if (kind === 'api') {
+        keep.push(raw);
+        continue;
+      }
+      const tally = tallies[kind];
+      tally.requests += 1;
+      const code = String(request.status);
+      tally.byStatus[code] = (tally.byStatus[code] ?? 0) + 1;
+      if (request.status >= 400) {
+        const templated = templatePath(request.path);
+        const key = `${request.method} ${templated} ${request.status}`;
+        const existing = failures[kind].get(key);
+        if (existing) existing.calls += 1;
+        else
+          failures[kind].set(key, {
+            method: request.method,
+            api: templated,
+            status: request.status,
+            calls: 1,
+          });
+      }
+    }
+    if (keep.length > 0) api.push({ module: test.module, requests: keep });
+  }
+
+  for (const kind of ['asset', 'other'] as const) {
+    tallies[kind].failures = [...failures[kind].values()]
+      .sort((a, b) => b.calls - a.calls || a.api.localeCompare(b.api))
+      .slice(0, MAX_TALLIED_FAILURES);
+  }
+
+  return { api: summariseEndpoints(api), assets: tallies.asset, other: tallies.other };
+}
+
+/** `all 2xx/304`, or the codes that were not — the claim the one line makes. */
+export function tallyIsClean(tally: TrafficTally): boolean {
+  return Object.keys(tally.byStatus).every((code) => Number(code) < 400);
+}
+
 /**
  * The bounded head that goes into `run.json`, with the true totals beside it.
  *
@@ -419,7 +590,16 @@ export function summariseEndpoints(perTest: ReadonlyArray<EndpointTestInput>): E
  * 413" are different facts, and a reader who cannot tell them apart will quote the
  * wrong one — the whole argument for welding a number to its assumption.
  */
-export function boundEndpoints(all: ReadonlyArray<EndpointRow>): RunEndpointSummary {
+export function boundEndpoints(
+  all: ReadonlyArray<EndpointRow>,
+  /**
+   * What the table left out, when the caller split the traffic.
+   *
+   * Omitted rather than defaulted, so a caller that did not split says nothing
+   * instead of recording two zeroes it never measured.
+   */
+  excluded?: { assets: TrafficTally; other: TrafficTally },
+): RunEndpointSummary {
   return {
     total: all.length,
     shown: Math.min(all.length, MAX_ENDPOINTS_IN_RUN_JSON),
@@ -427,6 +607,7 @@ export function boundEndpoints(all: ReadonlyArray<EndpointRow>): RunEndpointSumm
       ...row,
       modules: row.modules.slice(0, MAX_MODULES_PER_ENDPOINT),
     })),
+    ...(excluded ? { excluded } : {}),
   };
 }
 

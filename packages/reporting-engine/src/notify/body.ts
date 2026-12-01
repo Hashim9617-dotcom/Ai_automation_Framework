@@ -4,9 +4,11 @@ import {
   formatStatusMix,
   hasErrorStatus,
   originLabel,
+  tallyIsClean,
   type EndpointRow,
   type Run,
   type TestResult,
+  type TrafficTally,
 } from '@aitp/shared';
 import type { RunComparison } from './history';
 
@@ -607,6 +609,61 @@ function comparisonList(title: string, tests: RunComparison['fixed'], colour: st
   </td></tr>`;
 }
 
+/**
+ * WHAT THE API TABLE LEFT OUT, in one line per class.
+ *
+ * The table is API traffic only, so the requests it excludes have to be
+ * accounted for somewhere or the exclusion is indistinguishable from a gap: a
+ * reader who knows the suite loaded nine pages and sees three rows should be
+ * able to tell that the bundles were counted and not lost.
+ *
+ * One line each, and the failing ones in full. "All 2xx/304" is the entire claim
+ * a count makes, so when it is false the line says which — a 404 on a font or a
+ * 500 on a page load is a real finding, and the old table buried it among a
+ * hundred healthy bundles.
+ *
+ * ABSENT (an archived run from before the split) renders NOTHING rather than
+ * zeroes: a run that could not say how much it excluded must not be made to say
+ * none.
+ */
+function excludedTrafficSentences(
+  excluded: { assets: TrafficTally; other: TrafficTally } | undefined,
+): string[] {
+  if (!excluded) return [];
+  const lines: string[] = [];
+  for (const [label, tally] of [
+    ['Static assets', excluded.assets],
+    ['Page loads and other requests', excluded.other],
+  ] as const) {
+    if (tally.requests === 0) continue;
+    if (tallyIsClean(tally)) {
+      lines.push(`${label}: ${tally.requests} requests, all 2xx/304.`);
+      continue;
+    }
+    const failures = tally.failures
+      .map((failure) => `${failure.method} ${failure.api} → ${failure.status} ×${failure.calls}`)
+      .join('; ');
+    lines.push(
+      `${label}: ${tally.requests} requests, ${formatStatusMix(tally.byStatus)}` +
+        (failures === '' ? '.' : ` — ${failures}.`),
+    );
+  }
+  return lines;
+}
+
+function excludedTrafficHtml(
+  excluded: { assets: TrafficTally; other: TrafficTally } | undefined,
+): string {
+  const lines = excludedTrafficSentences(excluded);
+  if (lines.length === 0) return '';
+  return lines
+    .map(
+      (line) =>
+        `<div style="${FONT};font-size:12px;color:#5b6370;padding-top:5px">${escapeHtml(line)}</div>`,
+    )
+    .join('');
+}
+
 export function renderReportEmailHtml(input: ReportEmailInput): string {
   const { run } = input;
   const summary = run.summary ?? {
@@ -832,7 +889,7 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
   const endpointBlock = `<tr><td style="padding:22px 24px 0">
     <div style="${FONT};font-size:15px;font-weight:700;color:#1f2328">API calls</div>
     <div style="${FONT};font-size:12px;color:#5b6370;padding-bottom:6px">
-      Anything that returned 4xx or 5xx first. Path templates only — no query strings, no bodies, no headers; record ids are replaced by <span style="font-family:Consolas,Courier New,monospace">:id</span>.
+      API traffic only — xhr/fetch calls and anything on an origin the application declares as its API. Anything that returned 4xx or 5xx first. Path templates only — no query strings, no bodies, no headers; record ids are replaced by <span style="font-family:Consolas,Courier New,monospace">:id</span>.
     </div>
     ${
       endpoints && endpoints.rows.length > 0
@@ -868,9 +925,13 @@ export function renderReportEmailHtml(input: ReportEmailInput): string {
       endpoints.total > shownEndpoints.length
         ? `<div style="${FONT};font-size:12px;color:#5b6370;padding-top:5px">+${endpoints.total - shownEndpoints.length} more in ${API_CALLS_FILE}.</div>`
         : ''
-    }`
-        : // ABSENT is not zero, the same distinction the HTTP block draws.
-          `<div style="${FONT};font-size:13px;color:#5b6370">No endpoint records in this run — no test was instrumented, which is not the same as a run that called nothing.</div>`
+    }
+    ${excludedTrafficHtml(endpoints.excluded)}`
+        : // ABSENT is not zero, the same distinction the HTTP block draws. The
+          // excluded tallies are still printed, because "no API calls, 124 static
+          // assets" is a real and different state from "nothing was instrumented".
+          `<div style="${FONT};font-size:13px;color:#5b6370">No API calls recorded in this run — no test was instrumented, or nothing called a backend, which is not the same as a run that called nothing.</div>
+          ${excludedTrafficHtml(endpoints?.excluded)}`
     }
   </td></tr>`;
 
@@ -1215,6 +1276,7 @@ export function renderReportEmailText(input: ReportEmailInput): string {
   out.push('API CALLS');
   const endpoints = run.network?.endpoints;
   if (endpoints && endpoints.rows.length > 0) {
+    out.push('API traffic only — xhr/fetch calls and anything on a declared API origin.');
     out.push('Anything that returned 4xx or 5xx first. Path templates only — no query');
     out.push('strings, no bodies, no headers; record ids are replaced by :id.');
     const shown = endpoints.rows.slice(0, MAX_LISTED_ENDPOINTS);
@@ -1230,9 +1292,12 @@ export function renderReportEmailText(input: ReportEmailInput): string {
       out.push(`+${endpoints.total - shown.length} more in ${API_CALLS_FILE}.`);
     }
   } else {
-    out.push('No endpoint records in this run — no test was instrumented, which is not the');
-    out.push('same as a run that called nothing.');
+    out.push('No API calls recorded in this run — no test was instrumented, or nothing');
+    out.push('called a backend, which is not the same as a run that called nothing.');
   }
+  // The same sentences the HTML carries, from the same function — a plain-text
+  // reader must not be given a different account of what was left out.
+  for (const line of excludedTrafficSentences(endpoints?.excluded)) out.push(line);
   out.push('');
 
   // (e3) records created — only when this run wrote something

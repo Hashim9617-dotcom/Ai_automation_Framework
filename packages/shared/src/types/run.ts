@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RequestOrigin } from './network-endpoints';
+import type { RequestOrigin, TrafficTally } from './network-endpoints';
 import type {
   AccessibilityTreeSnapshot,
   DomSnapshot,
@@ -271,6 +271,23 @@ export interface RunEndpointSummary {
   /** How many of them are in `rows`. Equal to `total` when nothing was cut. */
   shown: number;
   rows: EndpointRow[];
+  /**
+   * THE REQUESTS THE TABLE LEAVES OUT, counted so nothing is merely hidden.
+   *
+   * `rows` is API traffic only from 2026-12-01 — xhr/fetch, or anything on an
+   * origin the application declares as its API. Static assets and page loads are
+   * tallied here instead, each with its status mix and its failing requests,
+   * because a 404 on a font is a real finding and a table nobody reads is where
+   * it used to live.
+   *
+   * OPTIONAL, and absent is a third state rather than zero: a `run.json`
+   * archived before this existed cannot say how much it left out, and rendering
+   * "static assets: 0" for one would be a measurement nobody took.
+   */
+  excluded?: {
+    assets: TrafficTally;
+    other: TrafficTally;
+  };
 }
 
 /** One record a write run created, as the ledger remembers it. */

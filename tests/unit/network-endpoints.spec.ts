@@ -1,19 +1,26 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
   API_CALLS_CSV_HEADER,
   MAX_ENDPOINTS_IN_RUN_JSON,
   MAX_MODULES_PER_ENDPOINT,
+  MAX_TALLIED_FAILURES,
   UNKNOWN_MODULE,
   apiCallsCsv,
   boundEndpoints,
   classifyOrigin,
+  findRepoRoot,
   formatStatusMix,
   isIdLike,
   originLabel,
   originOfRecord,
   parseApiOrigins,
+  splitTraffic,
   summariseEndpoints,
+  tallyIsClean,
   templatePath,
+  trafficKindOf,
   type EndpointRequestInput,
   type EndpointTestInput,
 } from '@aitp/shared';
@@ -490,5 +497,117 @@ test.describe('the API calls CSV @unit', () => {
     // ABSENT is not zero here either: no statuses at all is a sentence, not an empty
     // string that reads as a cell nobody filled in.
     expect(formatStatusMix({})).toBe('(none)');
+  });
+});
+
+/**
+ * THE TABLE IS ABOUT THE API, which it was not.
+ *
+ * A four-test Departments run produced 18 rows: 3 API calls and 15 bundles,
+ * fonts and icons. The same mixture reached `api-calls.csv`, which is the file
+ * that travels in the mail.
+ */
+test.describe('API traffic only @unit', () => {
+  test('N19: xhr and fetch are API, a declared API origin is API whatever its kind', () => {
+    // wrong: classifying on the resource type alone. Ecom's backend is on another
+    // host, and a request to it that the browser labelled `script` or `document`
+    // is still the application's API answering — that is the same finding that
+    // made the read-only guards miss the API entirely. Each case below differs
+    // from its neighbour in ONE field.
+    expect(trafficKindOf({ resourceType: 'xhr', origin: 'app' })).toBe('api');
+    expect(trafficKindOf({ resourceType: 'fetch', origin: 'third-party' })).toBe('api');
+    expect(trafficKindOf({ resourceType: 'script', origin: 'api' })).toBe('api');
+    // And the must-NOT half (§W): the page's own bundles are assets, and an
+    // unrecorded kind is `other` rather than being assumed an asset.
+    expect(trafficKindOf({ resourceType: 'script', origin: 'app' })).toBe('asset');
+    expect(trafficKindOf({ resourceType: 'stylesheet', origin: 'app' })).toBe('asset');
+    expect(trafficKindOf({ resourceType: 'font', origin: 'third-party' })).toBe('asset');
+    expect(trafficKindOf({ resourceType: 'image', origin: 'app' })).toBe('asset');
+    expect(trafficKindOf({ resourceType: 'document', origin: 'app' })).toBe('other');
+    expect(trafficKindOf({ origin: 'app' })).toBe('other');
+  });
+
+  test('N20: the split puts every request in exactly one class, and the table keeps only API', () => {
+    // wrong: a filter that drops the assets instead of counting them — then a
+    // reader who knows the suite loaded nine pages, and sees three rows, cannot
+    // tell that the bundles were counted from that they were lost. The totals add
+    // up to the input, which is the property that makes the exclusion honest.
+    const split = splitTraffic(
+      from([
+        request({ path: '/api/items', resourceType: 'xhr' }),
+        request({ path: '/api/items', resourceType: 'xhr' }),
+        request({ path: '/assets/app-9f2a.js', resourceType: 'script' }),
+        request({ path: '/assets/app-9f2a.css', resourceType: 'stylesheet' }),
+        request({ path: '/admin/domains/Tax', resourceType: 'document' }),
+      ]),
+    );
+    expect(split.api.map((row) => row.api)).toEqual(['/api/items']);
+    expect(split.api[0]!.calls).toBe(2);
+    expect(split.assets.requests).toBe(2);
+    expect(split.other.requests).toBe(1);
+    // 2 API calls + 2 assets + 1 other = the five that went in.
+    expect(
+      split.api.reduce((n, row) => n + row.calls, 0) + split.assets.requests + split.other.requests,
+    ).toBe(5);
+    // A clean tally says so, which is the whole claim the one line makes.
+    expect(tallyIsClean(split.assets)).toBe(true);
+  });
+
+  test('N21: a FAILING asset is named, de-duplicated, and bounded', () => {
+    // wrong: "all 2xx/304" over a tally that contains a 404 — the sentence is the
+    // claim, and a 404 on a font is a real finding the old table buried among a
+    // hundred healthy bundles. De-duplicated because one broken font requested on
+    // 29 modules is one finding and 29 is the useful number, not 29 lines.
+    const split = splitTraffic([
+      {
+        module: 'Tax',
+        requests: [request({ path: '/assets/icons.woff', status: 404, resourceType: 'font' })],
+      },
+      {
+        module: 'Brands',
+        requests: [request({ path: '/assets/icons.woff', status: 404, resourceType: 'font' })],
+      },
+      {
+        module: 'Brands',
+        requests: [request({ path: '/assets/app.js', status: 200, resourceType: 'script' })],
+      },
+    ]);
+    expect(tallyIsClean(split.assets)).toBe(false);
+    expect(split.assets.requests).toBe(3);
+    expect(split.assets.failures).toEqual([
+      { method: 'GET', api: '/assets/icons.woff', status: 404, calls: 2 },
+    ]);
+    // Bounded, because a build that renamed every bundle would otherwise put
+    // hundreds of lines in a mail.
+    const many = Array.from({ length: MAX_TALLIED_FAILURES + 5 }, (_, i) =>
+      request({ path: `/assets/chunk-${i}.js`, status: 404, resourceType: 'script' }),
+    );
+    expect(splitTraffic(from(many)).assets.failures).toHaveLength(MAX_TALLIED_FAILURES);
+  });
+
+  test('N22: an id in an excluded request’s path is templated too', () => {
+    // wrong: naming the failing request with its raw path. The table's paths are
+    // templated because a record id out of a live customer system must not reach a
+    // file that is emailed — and a 404 line is as much a printed path as a row is,
+    // so the rule cannot stop at the rows.
+    const split = splitTraffic(
+      from([request({ path: '/assets/user/4821/avatar.png', status: 404, resourceType: 'image' })]),
+    );
+    expect(split.assets.failures[0]!.api).toBe('/assets/user/:id/avatar.png');
+    expect(JSON.stringify(split.assets)).not.toContain('4821');
+  });
+
+  test('N23: the reporter builds its table with splitTraffic, not summariseEndpoints', () => {
+    // wrong: leaving `summariseEndpoints(perTestWithModule)` at the call site. It
+    // aggregates whatever it is given, so the old mixture would come straight back
+    // and every assertion above would still pass — the functions are both correct
+    // and only one of them is the answer to "what goes in the table". §AA: the
+    // pattern is proved findable on a string it is known to match.
+    const source = readFileSync(
+      path.join(findRepoRoot(), 'packages/reporting-engine/src/reporters/aitp-reporter.ts'),
+      'utf8',
+    );
+    expect(source).toContain('splitTraffic(perTestWithModule)');
+    expect(source).not.toContain('summariseEndpoints(perTestWithModule)');
   });
 });

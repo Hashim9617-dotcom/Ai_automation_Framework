@@ -18,7 +18,7 @@ import {
   countBuckets,
   driftCsv,
   summarize,
-  summariseEndpoints,
+  splitTraffic,
   summariseRunNetwork,
   type CreatedRecordEntry,
   type DriftRow,
@@ -32,6 +32,7 @@ import {
   type RunNetworkSummary,
   type RunTarget,
   type TestResult,
+  type TrafficTally,
 } from '@aitp/shared';
 import { renderRunSummaryHtml } from '../html/summary';
 import { moduleOf } from '../notify/body';
@@ -284,7 +285,12 @@ export default class AitpReporter implements Reporter {
       // The BOUNDED head goes into run.json; `writeApiCallsCsv` below gets all of
       // them. One list, two renderings, so the mail's counts and the CSV's rows
       // cannot contradict each other.
-      this.run.network = { ...network.summary, endpoints: boundEndpoints(network.endpoints) };
+      this.run.network = {
+        ...network.summary,
+        // THE TABLE IS API TRAFFIC ONLY, and what it leaves out travels beside it
+        // rather than being dropped: a reader can see the assets were counted.
+        endpoints: boundEndpoints(network.endpoints, network.excluded),
+      };
     }
     // BEFORE run.json is written, or the summary would be absent from the record
     // the API and the mail both read. The CSV is written after, from these rows.
@@ -336,7 +342,9 @@ export default class AitpReporter implements Reporter {
     // Only when something was recorded. A header-only api-calls.csv in a run with
     // no instrumented tests would say "we looked and there was no traffic", which
     // is the one thing it would not mean.
-    if (network && network.endpoints.length > 0) this.writeApiCallsCsv(network.endpoints);
+    if (network && network.endpoints.length > 0) {
+      this.writeApiCallsCsv(network.endpoints, network.excluded);
+    }
 
     archiveIfNotClean(this.run, this.outputDir, this.log);
 
@@ -438,7 +446,14 @@ export default class AitpReporter implements Reporter {
    * not a test that saw no traffic, and silently dropping it would make
    * `testsReporting` agree with a total it no longer explains.
    */
-  private collectNetwork(): { summary: RunNetworkSummary; endpoints: EndpointRow[] } | undefined {
+  private collectNetwork():
+    | {
+        summary: RunNetworkSummary;
+        /** API traffic only — see the `splitTraffic` call below. */
+        endpoints: EndpointRow[];
+        excluded: { assets: TrafficTally; other: TrafficTally };
+      }
+    | undefined {
     const perTest: NetworkSummaryInput[][] = [];
     /**
      * The SAME records, carrying the module the title resolved to.
@@ -484,9 +499,21 @@ export default class AitpReporter implements Reporter {
       );
     }
     if (perTest.length === 0) return undefined;
+    /**
+     * `splitTraffic`, NOT `summariseEndpoints` — and the difference is the whole
+     * point of this step.
+     *
+     * The second one aggregates whatever it is given, which on this application
+     * is mostly the shell's own bundles: 18 rows for a four-test run, 3 of them
+     * API calls, and `api-calls.csv` carried the same mixture into the mail.
+     * Reaching for it here would silently restore that, which is why R6 asserts
+     * this call site by name.
+     */
+    const split = splitTraffic(perTestWithModule);
     return {
       summary: summariseRunNetwork(perTest),
-      endpoints: summariseEndpoints(perTestWithModule),
+      endpoints: split.api,
+      excluded: { assets: split.assets, other: split.other },
     };
   }
 
@@ -572,7 +599,10 @@ export default class AitpReporter implements Reporter {
    * Every row, with nothing capped — the bound is on `run.json` and on the mail,
    * and this is the file both of them point at when they truncate.
    */
-  private writeApiCallsCsv(rows: readonly EndpointRow[]): void {
+  private writeApiCallsCsv(
+    rows: readonly EndpointRow[],
+    excluded: { assets: TrafficTally; other: TrafficTally },
+  ): void {
     const file = path.join(this.outputDir, API_CALLS_CSV);
     // The application's name, for the Origin column's labels. Passed in rather
     // than spelled in `packages/shared`, which must not know any application.
@@ -584,6 +614,11 @@ export default class AitpReporter implements Reporter {
       appPage: rows.filter((row) => row.origin === 'app').length,
       appApi: rows.filter((row) => row.origin === 'api').length,
       thirdParty: rows.filter((row) => row.origin === 'third-party').length,
+      // Logged beside the row count, because "18 endpoints" became "3" with this
+      // change and the next person to read the line deserves to see where the
+      // other 15 went rather than wonder what stopped being recorded.
+      excludedAssets: excluded.assets.requests,
+      excludedOther: excluded.other.requests,
     });
   }
 

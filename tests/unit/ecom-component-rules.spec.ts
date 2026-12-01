@@ -317,6 +317,11 @@ test.describe('ecom network guard @unit', () => {
     path: '/admin/domains/Tax',
     status: 200,
     durationMs: 10,
+    // A page navigation, which is what that path is. `judgeRequest` does not read
+    // this field — it decides on method, origin and status — but the fixture is
+    // TYPED rather than cast, so it has to supply it (§AD), and the one it
+    // supplies is the one a real record would carry.
+    resourceType: 'document',
     origin: 'app',
     sameOrigin: true,
     ...over,

@@ -34,6 +34,14 @@ export interface RecordedRequest {
   path: string;
   status: number;
   durationMs: number;
+  /**
+   * What the browser asked for — `xhr`, `fetch`, `script`, `stylesheet`, …
+   *
+   * Recorded because the API table is about the API: the browser already knows
+   * whether a request was a backend call or a bundle, and asking it is the
+   * structural answer where a path-suffix list is a guess (`trafficKindOf`).
+   */
+  resourceType: string;
   /** The page origin, a DECLARED API origin, or anybody else's. */
   origin: RequestOrigin;
   /** `origin !== 'third-party'` — what the guards below have always meant. */
@@ -275,6 +283,7 @@ export function recordNetwork(
       path,
       status: response.status(),
       durationMs: Date.now() - (started.get(request) ?? Date.now()),
+      resourceType: request.resourceType(),
       origin,
       sameOrigin: origin !== 'third-party',
     };
