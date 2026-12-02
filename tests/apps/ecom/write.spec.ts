@@ -1,5 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { assessFillability, type FormSpec, type ProbedField } from '@aitp/shared';
+import {
+  CREATE_REFUSED_ANNOTATION,
+  RECONCILE_ANNOTATION,
+  assessFillability,
+  type FormSpec,
+  type ProbedField,
+} from '@aitp/shared';
 import type { Locator } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { ModulePage, selectFirstOption } from './components';
@@ -458,7 +464,7 @@ test.describe('Ecom master create @ecom @write', () => {
       if (create.status >= 400) {
         const said = describeApiError(create.status, serverSaid);
         testInfo.annotations.push({
-          type: 'create-refused',
+          type: CREATE_REFUSED_ANNOTATION,
           description: `${probe.module}: ${said}`,
         });
         throw new Error(
@@ -623,7 +629,7 @@ test.describe('Ecom master create @ecom @write', () => {
         1,
       );
       testInfo.annotations.push({
-        type: 'reconcile',
+        type: RECONCILE_ANNOTATION,
         description: `${probe.module}: ${reconciliation.summary.join(' ; ')}`,
       });
       if (reconciliation.problems.length > 0) {

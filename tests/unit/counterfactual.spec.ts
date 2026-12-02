@@ -315,6 +315,19 @@ const COVERED = [
   // case directly, and asserts the silent case too, since a doc comment
   // mentioning the field must not be a finding.
   'tests/unit/reader-facing-counts.spec.ts',
+  // Added 2026-12-02 with LEDGER-RETENTION step 1. The brief asked for "a unit test
+  // proves a prune leaves it byte-identical", and byte-identity is the assertion a
+  // prune that did NOTHING satisfies best — so P2 and P5 are the tests that earn the
+  // file: the pruner must still delete the sibling archives it is pointed at, and must
+  // still run under a path with an unrelated `ledger` ancestor. Red-proved both ways
+  // before being committed: a drifted derivation fails P1/P3/P4/P6 and leaves P2/P5
+  // green.
+  'tests/unit/ledger-not-pruned.spec.ts',
+  // Added 2026-12-02 with LEDGER-RETENTION step 1. D2 reports "no unexplained
+  // sites", which is also what a scan over an empty file list reports, so D1 holds
+  // the two known-found inputs (§AA) and D3 is the half that stops D2 being made
+  // green by adding allowlist entries instead of by reading the code.
+  'tests/unit/artifact-deletion-sites.spec.ts',
 ];
 
 /**

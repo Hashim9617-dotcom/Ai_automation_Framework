@@ -1,4 +1,5 @@
 import {
+  CREATE_REFUSED_ANNOTATION,
   TestOutcome,
   emptySummary,
   finalAttemptPerTest,
@@ -593,7 +594,7 @@ export function refusedCreates(run: Run): RefusedCreate[] {
   const out: RefusedCreate[] = [];
   for (const result of run.results) {
     for (const note of result.annotations ?? []) {
-      if (note.type !== 'create-refused' || typeof note.description !== 'string') continue;
+      if (note.type !== CREATE_REFUSED_ANNOTATION || typeof note.description !== 'string') continue;
       const [module, ...rest] = note.description.split(':');
       out.push({ module: (module ?? '').trim(), said: rest.join(':').trim() });
     }

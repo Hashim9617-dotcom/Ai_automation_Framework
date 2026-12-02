@@ -18,6 +18,7 @@ export * from './generation/emit';
 
 export * from './command/plan';
 export * from './command/target';
+export * from './ledger/write-ledger';
 export * from './generation/grounding';
 export * from './a11y/addressability';
 

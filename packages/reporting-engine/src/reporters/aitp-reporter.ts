@@ -16,9 +16,12 @@ import {
   apiCallsCsv,
   boundEndpoints,
   countBuckets,
+  CREATED_RECORD_ANNOTATION,
+  appendWriteLedger,
   driftCsv,
   finalAttemptPerTest,
   summarize,
+  writeAttemptsOf,
   splitTraffic,
   summariseRunNetwork,
   type CreatedRecordEntry,
@@ -73,12 +76,17 @@ export const API_CALLS_CSV = 'api-calls.csv';
 /**
  * The annotation a write spec uses to record what it created.
  *
- * Exported from the reporter that AGGREGATES them and imported by the spec that
- * WRITES them, for the same reason `NETWORK_ATTACHMENT` is: two spellings would
- * mean a record exists in a customer's database and not in this run's ledger,
- * which is the one outcome the ledger exists to prevent (§AE).
+ * RE-EXPORTED from `@aitp/shared`, where it is declared, and not defined here
+ * any more: the append-only write ledger reads the same annotation and lives in
+ * `@aitp/shared` because the pruner and the CLI both need it, so a copy here
+ * would have been a second spelling of the string. Two spellings mean a record
+ * exists in a customer's database and not in any ledger, which is the one
+ * outcome this annotation exists to prevent (§AE).
+ *
+ * The name stays importable from `@aitp/reporting-engine` so the spec that
+ * writes it does not care where it moved to.
  */
-export const CREATED_RECORD_ANNOTATION = 'created-record';
+export { CREATED_RECORD_ANNOTATION } from '@aitp/shared';
 
 export interface AitpReporterOptions {
   /** Directory for run.json / summary.html. Defaults to artifacts/reports. */
@@ -309,6 +317,22 @@ export default class AitpReporter implements Reporter {
     const created = this.collectCreatedRecords();
     if (created.length > 0) this.run.createdRecords = created;
     this.run.finishedAt = new Date().toISOString();
+    /**
+     * THE APPEND-ONLY LEDGER, written here and not left to `run.json`.
+     *
+     * `run.json` does not survive: global setup deletes `artifacts/reports` at
+     * the start of every invocation, the archive copy is only made for a run
+     * with failures — so a write run that WORKED is never archived — and those
+     * archives are capped at ten and aged out at fourteen days. The one artifact
+     * naming records in somebody else's database had the shortest life of
+     * anything the run produced.
+     *
+     * AFTER `finishedAt` is set, because a ledger line falls back to it for its
+     * timestamp; before `run.json` is written, so a crash between the two leaves
+     * the DURABLE copy present and the disposable one missing rather than the
+     * other way round.
+     */
+    this.appendWriteLedger();
     this.run.summary.durationMs = Date.now() - this.startedAt;
     this.run.status =
       result.status === 'passed'
@@ -517,6 +541,50 @@ export default class AitpReporter implements Reporter {
       endpoints: split.api,
       excluded: { assets: split.assets, other: split.other },
     };
+  }
+
+  /**
+   * APPENDS THIS RUN'S WRITE ATTEMPTS to `artifacts/ledger/<app>-writes.jsonl`.
+   *
+   * ## Why it cannot fail the run, and what it does instead
+   *
+   * A suite's verdict is about the application under test; a ledger that could
+   * not be written is about this machine's disk. The same reasoning as
+   * `notifyRun`. But the two are not equally safe to swallow: a missing mail is
+   * an inconvenience, and a missing ledger line is a record in a customer's
+   * database that nothing names. So a failure is logged at ERROR with the
+   * attempts it could not write SPELLED OUT in the log, which is the last place
+   * they can still be recovered from by hand.
+   *
+   * ## The application, and why silence is the honest answer without one
+   *
+   * `run.target.application` or nothing. A run with no target cannot say which
+   * application it wrote to, and a ledger file named for a guess is worse than
+   * an absent line — it would attribute records to the wrong system. A run with
+   * no target also cannot write anything, since the write gate is keyed on the
+   * resolved environment, so in practice this is the fixture surface.
+   */
+  private appendWriteLedger(): void {
+    const application = this.run.target?.application;
+    const attempts = application ? writeAttemptsOf(this.run, application) : [];
+    if (!application || attempts.length === 0) return;
+    try {
+      const { appended, file } = appendWriteLedger(process.cwd(), application, attempts);
+      this.log.info('Write ledger appended — this file is never pruned', {
+        file: path.relative(process.cwd(), file),
+        appended,
+        outcomes: attempts.map((entry) => `${entry.module}:${entry.outcome}`),
+      });
+    } catch (error) {
+      this.log.error(
+        'COULD NOT WRITE THE WRITE LEDGER. The attempts are printed here because this log ' +
+          'is now the only record of them — copy them into the ledger by hand.',
+        {
+          error: (error as Error).message,
+          attempts: attempts.map((entry) => JSON.stringify(entry)),
+        },
+      );
+    }
   }
 
   /**
