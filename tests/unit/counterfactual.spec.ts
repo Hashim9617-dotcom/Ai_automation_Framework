@@ -328,6 +328,15 @@ const COVERED = [
   // the two known-found inputs (§AA) and D3 is the half that stops D2 being made
   // green by adding allowlist entries instead of by reading the code.
   'tests/unit/artifact-deletion-sites.spec.ts',
+  // Added 2026-12-02 with LEDGER-RETENTION step 2. Every counterfactual here names
+  // a specific way this file could LIE about a customer's database rather than a
+  // way the code could be wrong, which is what the fixtures are built around: G2's
+  // refusal message deliberately contains a code-shaped string, G3's record sets
+  // BOTH flags so reading either one alone answers differently, G6's two records
+  // both have null codes because with codes present the tag is redundant, and
+  // G11 makes the annotations and `createdRecords` contradict each other, which is
+  // the only way a test can tell which of the two is being read.
+  'tests/unit/write-ledger.spec.ts',
 ];
 
 /**

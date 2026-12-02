@@ -71,6 +71,7 @@ function entryFixture(): WriteLedgerEntry {
     caseId: 'UOM-003',
     entity: 'uom',
     code: 'AUTO-9564bb',
+    runTag: '9564bb',
     createdId: null,
     endpoint: '/api/uom',
     status: 200,
@@ -78,6 +79,7 @@ function entryFixture(): WriteLedgerEntry {
     verifiedInGrid: true,
     verdict: 'created ; found in grid',
     message: null,
+    note: null,
     source: LedgerSource.Run,
   };
 }

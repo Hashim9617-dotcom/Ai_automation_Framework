@@ -131,6 +131,20 @@ export interface WriteLedgerEntry {
   /** The code as STORED. `typedCode` differs when the application changed it. */
   code: string | null;
   typedCode?: string;
+  /**
+   * THE SIX HEX CHARACTERS A HUMAN ACTUALLY SEARCHES BY.
+   *
+   * Units of Measure strips the hyphens from a code and other modules keep
+   * them, and a maxlength can truncate the prefix, so the typed code is not how
+   * a record is found — the tail is, and it survives every one of those
+   * transformations.
+   *
+   * Derived from the code where there is one, which is why it is not redundant:
+   * for a row backfilled from testimony after its `run.json` was lost, the code
+   * may be unrecoverable (`null`) while the tag is the one thing still known,
+   * and it is then the only way to go and look.
+   */
+  runTag: string | null;
   createdId: string | null;
   endpoint: string | null;
   status: number | null;
@@ -140,6 +154,24 @@ export interface WriteLedgerEntry {
   verdict: string | null;
   /** What the application said when it refused. Null for anything but a refusal. */
   message: string | null;
+  /**
+   * HOW THIS ROW CAME TO BE KNOWN. Null for a row the reporter wrote itself.
+   *
+   * A separate field from `message` on purpose. `message` is what the
+   * APPLICATION said; this is what WE can establish about the row's provenance —
+   * which file it was reconstructed from, or that nothing survived and a human's
+   * contemporaneous note is the only source. Putting both in one field would be
+   * two concepts sharing an identifier, and a populated field cannot be noticed
+   * as the wrong one: the `openQuestions` lesson, where the platform's derived
+   * questions and the model's own shared a name and the model's went unread for
+   * weeks.
+   *
+   * It matters here because the two are not equal evidence. A row rebuilt from a
+   * run's own annotations can be checked; a row that exists because somebody
+   * wrote it down at the time cannot, and a reader deciding whether to delete a
+   * record in a customer's database needs to know which one they are looking at.
+   */
+  note: string | null;
   source: LedgerSource;
 }
 
@@ -155,10 +187,39 @@ export interface WriteLedgerEntry {
  * provisional-then-confirmed pair, and counting that twice is what the key exists
  * to prevent.
  */
+/**
+ * THE RUN TAG INSIDE A CODE: the last six hex characters.
+ *
+ * `AUTO-20261201-8d7f03` and `AUTO20261201de0388` are the same shape at the tail
+ * and nowhere else, which is why the tail is what this reads. Anything that does
+ * not end in six hex characters returns `null` rather than a guess — a wrong tag
+ * sends somebody searching a customer's grid for a record that is not there, and
+ * finding nothing would be read as "automation did not create one".
+ */
+export function runTagOf(code: string | null | undefined): string | null {
+  if (typeof code !== 'string') return null;
+  const tail = code.slice(-6);
+  return /^[0-9a-f]{6}$/.test(tail) ? tail : null;
+}
+
 export function ledgerKey(
-  entry: Pick<WriteLedgerEntry, 'runId' | 'entity' | 'code' | 'module'>,
+  entry: Pick<WriteLedgerEntry, 'runId' | 'entity' | 'code' | 'module' | 'runTag'>,
 ): string {
-  return JSON.stringify([entry.runId, entry.entity ?? '', entry.code ?? '', entry.module]);
+  return JSON.stringify([
+    entry.runId,
+    entry.entity ?? '',
+    entry.code ?? '',
+    entry.module,
+    // THE TAG IS IN THE KEY BECAUSE THE CODE CAN BE MISSING.
+    //
+    // Two records of the same module whose codes did not survive both key on
+    // `code: ''`, so without the tag the backfill would treat the second as
+    // already present and drop it — a record in a customer's database silently
+    // absent from the file whose purpose is to name every one of them. The tag
+    // is redundant whenever the code is known, and load-bearing exactly when it
+    // is not.
+    entry.runTag ?? '',
+  ]);
 }
 
 /** `DEPT-003 Departments: …` -> `DEPT-003`. The same shape the mail's Case ID column reads. */
@@ -206,7 +267,14 @@ function withoutModulePrefix(description: string, module: string): string {
 export function writeAttemptsOf(
   run: Run,
   application: string,
-  source: LedgerSource = LedgerSource.Run,
+  /**
+   * Supplied by the CALLER, because provenance is the one thing the run object
+   * cannot know about itself: the reporter is writing its own run and says
+   * nothing, a backfill is reading somebody else's and must say which file.
+   * An options object rather than two positional arguments, so a note cannot
+   * silently land where a source was meant.
+   */
+  provenance: { source?: LedgerSource; note?: string | null } = {},
 ): WriteLedgerEntry[] {
   const out: WriteLedgerEntry[] = [];
   const base = {
@@ -215,7 +283,8 @@ export function writeAttemptsOf(
     application,
     environment: run.target?.environment ?? null,
     baseUrl: run.target?.baseUrl ?? null,
-    source,
+    note: provenance.note ?? null,
+    source: provenance.source ?? LedgerSource.Run,
   };
   const fallbackAt = run.finishedAt ?? run.startedAt ?? run.createdAt;
 
@@ -243,6 +312,7 @@ export function writeAttemptsOf(
           caseId,
           entity: null,
           code: null,
+          runTag: null,
           createdId: null,
           endpoint: null,
           status: null,
@@ -261,6 +331,11 @@ export function writeAttemptsOf(
         entity: record.entity ?? null,
         code: record.code ?? null,
         ...(record.typedCode === undefined ? {} : { typedCode: record.typedCode }),
+        // The STORED code first: that is the string in the customer's grid. The
+        // typed one is the fallback, because a module that strips or truncates
+        // still leaves the tail intact, so both yield the same six characters
+        // whenever both are present.
+        runTag: runTagOf(record.code) ?? runTagOf(record.typedCode),
         createdId: record.createdId ?? null,
         endpoint: record.endpoint ?? null,
         status: record.status ?? null,
@@ -284,6 +359,12 @@ export function writeAttemptsOf(
         // would name a record that does not exist — the one thing a cleanup
         // reading this file must never be handed.
         code: null,
+        // Null for the same reason, and not read out of the `write-permitted`
+        // annotation that does carry it in prose: nothing was stored, so there is
+        // nothing in the grid for a tag to find, and parsing a tag out of a
+        // sentence would make that sentence an interface. The message is the
+        // finding here, not the identifier.
+        runTag: null,
         createdId: null,
         endpoint: null,
         status: null,
@@ -373,3 +454,60 @@ export function readWriteLedger(
   }
   return { entries, unreadable, file };
 }
+
+/**
+ * ONE ROW PER THING, FOR A READER. The file keeps every line; this decides what a
+ * human is shown.
+ *
+ * Here rather than inside the CLI because a function that lives in a `main()` is
+ * a guard sitting where no test can reach it — the second species of
+ * undiscriminating test in CLAUDE.md, where the logic is correct, runs on every
+ * call, and would read as working forever. Both bugs below were found by running
+ * the command and looking, which is not a method that scales.
+ *
+ * ## Why not `ledgerKey`
+ *
+ * `ledgerKey` is the WRITER's identity: it answers "has this attempt been
+ * recorded", and it compares the stored code. Two things break if a reader uses
+ * it:
+ *
+ * - **Units of Measure strips the hyphens from a code** and every other module
+ *   keeps them, so that module's provisional line (`AUTO-20261201-de0388`, as
+ *   typed) and its confirmed line (`AUTO20261201de0388`, as stored) key apart and
+ *   one record shows as two. The run TAG survives stripping and truncation
+ *   alike — it is the tail — so a record collapses on `entity:tag`.
+ * - **A refusal has no code and no tag**, both null by construction, so under
+ *   `ledgerKey` whether two rows merge comes down to whether each was written
+ *   with `entity: null` or `entity: 'Department'`. That is not a fact about the
+ *   refusal. What distinguishes one refusal from another is the run, the module
+ *   and WHAT THE APPLICATION SAID, so that is the key: two tests refusing the
+ *   same module in the same run with the same message are one finding, and two
+ *   different messages stay two rows, which is the case that matters.
+ */
+export function displayKey(entry: WriteLedgerEntry): string {
+  if (entry.runTag !== null) return `record:${entry.entity ?? entry.module}:${entry.runTag}`;
+  return `said:${entry.runId}:${entry.module}:${entry.message ?? ''}`;
+}
+
+/**
+ * The LATEST line for each thing, in first-seen order.
+ *
+ * Latest wins because the file is append-only and a correction is a new line: the
+ * `provisional` row written when a POST returned is superseded by the `created`
+ * row written once reconciliation found the record in the grid. Taking the FIRST
+ * instead would show "a 2xx was seen and nobody knows what was stored" for a
+ * record that was confirmed, and discard the verdict with it — which is exactly
+ * what the backfill did until it was caught.
+ */
+export function collapseForReading(entries: readonly WriteLedgerEntry[]): WriteLedgerEntry[] {
+  const latest = new Map<string, WriteLedgerEntry>();
+  for (const entry of entries) latest.set(displayKey(entry), entry);
+  return [...latest.values()];
+}
+
+/** Outcomes that mean something may be in the application: the cleanup list. */
+export const MAY_EXIST_OUTCOMES: readonly WriteOutcome[] = [
+  WriteOutcome.Created,
+  WriteOutcome.Unverified,
+  WriteOutcome.Provisional,
+];
