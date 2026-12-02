@@ -627,4 +627,45 @@ test.describe('the notification drop @unit', () => {
     expect(plain.counts.total).toBe(4);
     expect(plain.bodyHtml).toContain('Every execution (4)');
   });
+
+  test('D16: a run that executed ONLY its setup checks is "nothing ran", not a pass', () => {
+    // wrong: reading `run.summary.total`, which is 2 here. The mail would go out
+    // headed "Tests 0" with an empty module table over a subject saying PASSED —
+    // the exact "nothing ran is not everything passed" report this guard exists
+    // to stop, arriving through the one door the guard could not see. A grep that
+    // selects no test in a dependent project produces precisely this run.
+    const f = fixture();
+    const run = runOf([
+      resultOf({
+        id: 's1',
+        title: 'live-setup › support\\live-setup.ts › the kit has not been modified',
+        project: 'live-setup',
+      }),
+      resultOf({
+        id: 's2',
+        title: 'live-setup › support\\live-setup.ts › the live environment is named explicitly',
+        project: 'live-setup',
+      }),
+    ]);
+    run.setupProjects = ['live-setup'];
+    expect(run.summary!.total, 'the recorded summary says tests ran').toBe(2);
+
+    const outcome = notify(f, { run });
+    expect(outcome.written).toBe(false);
+    expect(outcome.skipped).toBe('no-tests');
+    expect(readdirSync(f.folder)).toEqual([]);
+
+    // The must-NOT-skip half: the same two setup results plus ONE real test is a
+    // run worth mailing. Without this, a guard that refused every run with a
+    // setup project would pass the assertions above and notify nothing, ever.
+    const g = fixture();
+    const real = runOf([
+      ...run.results,
+      resultOf({ id: 't1', title: 'Departments › DEPT-001 list loads' }),
+    ]);
+    real.setupProjects = ['live-setup'];
+    const sent = notify(g, { run: real });
+    expect(sent.written, sent.message).toBe(true);
+    expect(readyIn(g.folder).counts.total).toBe(1);
+  });
 });

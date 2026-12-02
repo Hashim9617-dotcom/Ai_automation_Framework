@@ -1178,6 +1178,21 @@ test.describe('the report email body @unit', () => {
       renderReportEmailHtml(inputOf(run, { reportZipName: 'r.zip', reportZipTooLarge: true })),
     ).toContain('not attached');
     expect(renderReportEmailHtml(inputOf(run))).toContain('No report archive was attached');
+
+    /**
+     * ALL THREE STATES IN THE PLAIN-TEXT RENDERING TOO.
+     *
+     * Added after reading a preview of a real run: the text footer's `else if`
+     * simply ended, so a reader of that document learned nothing from a mail
+     * with no attachment — and "no attachment" and "the mail forgot to say" are
+     * two readings of one silence. Every assertion above was green throughout,
+     * because all three only looked at the HTML.
+     */
+    expect(renderReportEmailText(inputOf(run, { reportZipName: 'r.zip' }))).toContain('as r.zip');
+    expect(
+      renderReportEmailText(inputOf(run, { reportZipName: 'r.zip', reportZipTooLarge: true })),
+    ).toContain('NOT attached');
+    expect(renderReportEmailText(inputOf(run))).toContain('No report archive was attached');
   });
 
   test('B34: the footer names what IS attached, and says the traces are not', () => {

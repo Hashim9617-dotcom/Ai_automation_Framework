@@ -308,6 +308,13 @@ const COVERED = [
   // derivation that returned every project name would satisfy S1 forever, and S2 is
   // the config where the project nobody depends on must NOT come back.
   'tests/unit/setup-projects.spec.ts',
+  // Added 2026-12-02 after the fix for a disagreement lasted an hour: the
+  // reader-facing counts had a THIRD derivation in scripts/notify-preview.ts,
+  // which printed 66/66 for a run whose real subject said 64/64. R2 is the half
+  // that makes R1's empty list mean anything — it hands the pattern the failing
+  // case directly, and asserts the silent case too, since a doc comment
+  // mentioning the field must not be a finding.
+  'tests/unit/reader-facing-counts.spec.ts',
 ];
 
 /**

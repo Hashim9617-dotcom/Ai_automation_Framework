@@ -362,9 +362,19 @@ export function notifyRun(input: NotifyRunInput): NotifyOutcome {
      * same way, and all of them mean the same thing to a reader. Three states, and
      * "nothing ran" is not the one that gets mailed.
      */
-    // `?? 0` rather than a check for absence: a run with NO summary at all is even
-    // less of a pass than one whose summary says zero, so both take this path.
-    if ((input.run.summary?.total ?? 0) === 0) {
+    /**
+     * THE READER'S TOTAL, not the recorded one.
+     *
+     * A run can execute the two `live-setup` checks and nothing else — a grep
+     * that selected no test in a dependent project. `run.summary.total` is 2
+     * there, so the recorded figure says tests ran; the mail would be headed
+     * `Tests 0` with an empty module table, which is precisely the
+     * "nothing ran" report this guard exists to not send.
+     *
+     * `readerFacingSummary` returns the recorded summary unchanged whenever
+     * nothing is excluded, so no existing run changes behaviour.
+     */
+    if (readerFacingSummary(input.run).total === 0) {
       return {
         written: false,
         skipped: 'no-tests',

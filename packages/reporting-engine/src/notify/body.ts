@@ -1535,6 +1535,17 @@ export function renderReportEmailText(input: ReportEmailInput): string {
     // The same account the HTML gives, including what is deliberately NOT in it.
     out.push(`Attached: run summary (results, CSVs, screenshots) as ${input.reportZipName}.`);
     out.push('Traces and the Playwright HTML report stay on the run machine for security.');
+  } else {
+    /**
+     * THE THIRD STATE, which this rendering did not have.
+     *
+     * The HTML says "No report archive was attached to this run."; here the
+     * branch simply ended, so a plain-text reader of a mail with no attachment
+     * learned nothing — and "no attachment" and "the mail forgot to say" are the
+     * two readings of the same silence. Found by reading a preview of a real
+     * run, which is the only way a missing line is ever found.
+     */
+    out.push('No report archive was attached to this run.');
   }
   out.push(`Run folder: ${run.id}`);
   out.push('AI Testing Platform — built by Hashim Khan.');

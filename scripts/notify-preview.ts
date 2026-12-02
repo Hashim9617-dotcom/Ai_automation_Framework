@@ -35,6 +35,7 @@ import {
   loadNotifyConfig,
   notifyConfigOverride,
   notifyTrigger,
+  readerFacingSummary,
   renderReportEmailHtml,
   renderReportEmailText,
   subjectFor,
@@ -166,7 +167,17 @@ function main(): void {
     }
   }
 
-  const summary = run.summary;
+  /**
+   * THE READER'S COUNTS, the same function the drop's subject uses.
+   *
+   * This read `run.summary` and printed `66/66 passed` for a run whose real
+   * subject said `64/64` — a preview that disagreed with the thing it previews,
+   * which is the one fault a preview must not have. Found by comparing the
+   * printed line with the ready file the same run wrote, not by review: the
+   * reader-facing split had three derivations and only two were in the blast
+   * radius anybody wrote down (§AI).
+   */
+  const summary = readerFacingSummary(run);
   process.stdout.write(
     [
       '',
@@ -176,8 +187,8 @@ function main(): void {
         app: application,
         environment: input.environment,
         verdict: verdictOf(run),
-        passed: summary?.passed ?? 0,
-        total: summary?.total ?? 0,
+        passed: summary.passed,
+        total: summary.total,
         startedAt: run.startedAt ?? run.createdAt,
       })}`,
       `  html        : ${htmlPath}`,
