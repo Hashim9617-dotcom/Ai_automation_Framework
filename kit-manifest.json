@@ -1,7 +1,7 @@
 {
   "kitVersion": "0.4.1",
-  "commit": "1a69b7255bff654096a268dbe20a60ef548eb25e",
-  "generatedAt": "2026-12-02T09:47:14.722Z",
+  "commit": "62df1141cfc65c5f0a852126d4a63074bd3f52b5",
+  "generatedAt": "2026-12-02T10:09:32.848Z",
   "lockedPrefixes": [
     ".claude",
     ".cursor",
@@ -46,7 +46,7 @@
     ".prettierignore": "81503bba72b0d26e7f815d261a9862db73601a56769e8c5ad1806779e54359db",
     ".prettierrc": "bf48eab5c1a1dfe49056fedc555b55d05d494954c2878569b257e413c81c013c",
     "AGENTS.md": "48da5245f7d7972edad43df3712a84c876c326f2a0255c443c22f829b95c9c5e",
-    "CLAUDE.md": "ffac977a37b3efa5c974bc2cd320b1c36d437116f0917f4e5acfc7a0b74902d5",
+    "CLAUDE.md": "7156cb1e3d77e90d98dd1556f38674496c59e05c1e5e5c5cd5210e15fb873b5f",
     "README.md": "705125003f564b783ddc15916c7ed08f353b76a0ae9e9fc0b3e5a0a115c2b298",
     "SETUP-NEW-MACHINE.md": "a7964de9ffa98065400abb5e59946c9af9e2412d557071ad2a51eb0abb97b81d",
     "apps/api/nest-cli.json": "5eda95a5fe033b7bee4c9b91956d11dde32f0348a244c075c4156524a5abaf07",

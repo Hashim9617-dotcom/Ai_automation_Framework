@@ -285,6 +285,29 @@ is the argument for having them: the `tsc` parser dropped continuation lines, an
 `expect.every()` over an empty array is vacuously true, so a mutation declared
 _expected to survive_ read as caught.
 
+#### A fourth control, because the subject's own output can contain the verdict
+
+On 2026-12-02 a harness read its verdict with `/(\d+) failed/` over the runner's
+whole output, and reported a CAUGHT mutation as SURVIVED. The code under test was
+an email renderer, so the failure diff printed a **rendered email body** —
+`PASSED — 1/1 passed, 0 failed, 0 flaky` — and the regex found that `0 failed`
+before any real count.
+
+**None of the three controls could have caught it.** C-CAUGHT's diff happened to
+put a genuine count first; C-SURVIVE's output contains no body at all; the void
+path was fine. The bug was found only because one mutation's output happened to
+embed the words in the unlucky order, and the direction was the silent one: a
+parse that cannot see a failure hands back a number that gets believed.
+
+> **When the code under test PRODUCES text, its output can appear inside the
+> runner's output, so the runner's verdict must be asked for rather than
+> matched** (§Z): take the EXIT CODE as the verdict, and read counts only from
+> summary lines anchored at the start of a line.
+
+The fourth control is a mutation whose failure output is KNOWN to embed counts of
+its own. If it ever reads as SURVIVED, the run is void — which is the only form
+of this check that does not depend on somebody being lucky again.
+
 **And keep one harness, current and correctly named.** A stale second copy left
 beside it will eventually be run by someone, against source it no longer
 matches, and hand them a verdict that means nothing.
