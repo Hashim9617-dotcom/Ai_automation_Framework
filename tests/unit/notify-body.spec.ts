@@ -1236,6 +1236,30 @@ test.describe('the report email body @unit', () => {
     expect(bare).toContain('<strong>qa</strong>');
     expect(bare).not.toContain('undefined');
 
+    /**
+     * THE HALF-LABELLED CASE: an application name and NO environment label.
+     *
+     * Added because a mutation survived without it. The two labels are read by
+     * two one-line functions a few lines apart, and an environment falling back
+     * to `applicationName` — a plausible slip in either direction — was
+     * unobservable: every fixture either set both or set neither, so no input
+     * could tell the two lookups apart.
+     *
+     * This fixture discriminates because the environment's fallback (`qa`) and
+     * the application's label (`Ecom ERP`) are different strings, so a crossed
+     * lookup renders `Environment: Ecom ERP` and this assertion fails.
+     */
+    const halfRun = runOf([resultOf({ id: 't1', title: 'A › b' })]);
+    halfRun.target = describeTarget('qa', 'https://qa.example.test', 'ecom', {
+      applicationName: 'Ecom ERP',
+    });
+    const half = renderReportEmailHtml(inputOf(halfRun));
+    expect(half).toContain('<strong>Ecom ERP</strong>');
+    expect(half).toContain('<strong>qa</strong>');
+    expect(renderReportEmailText(inputOf(halfRun))).toContain(
+      'Environment  : qa · qa.example.test',
+    );
+
     // And the plain-text rendering says the same thing, since it is a different
     // document built from the same input.
     const text = renderReportEmailText(
@@ -1288,6 +1312,20 @@ test.describe('the report email body @unit', () => {
     // that excludes something names it, the same rule as the static-assets line.
     expect(html).toContain('Setup: 2 infrastructure check(s) passed (live-setup)');
     expect(html).toContain('not counted above');
+    /**
+     * THE DURATION IS THE RUN'S, NOT THE SUM OF THE TESTS KEPT.
+     *
+     * Added because a mutation survived without it: recomputing `durationMs`
+     * alongside the counts turns the Duration row into 2.4s — the two kept
+     * results at 1.2s each — for a run that took 2m 10s. Excluding a test from a
+     * count does not give its time back, and the wall clock is the number a
+     * reader compares with the last run.
+     *
+     * This fixture discriminates because the recorded 130s and the sum of the
+     * kept durations differ by two orders of magnitude.
+     */
+    expect(html).toContain('2m 10s');
+    expect(html).not.toContain('2.4s');
     // run.json is untouched — the exclusion is a rendering, not a deletion.
     expect(run.results.filter((r) => r.project === 'live-setup')).toHaveLength(2);
     expect(renderReportEmailText(inputOf(run))).toContain('Setup: 2 infrastructure check(s)');
