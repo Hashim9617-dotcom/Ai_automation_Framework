@@ -340,6 +340,24 @@ Two corollaries:
   control written as `[].push(...)` infers `never[]` and does not compile; the
   void gate duly reported it, which is the harness catching a bad control.
 
+#### An OVER-refusing mutation can abort the suite, and that reads as CAUGHT
+
+A guard mutated to refuse too much is not symmetric with one mutated to permit
+too much, because `pruneDirectories` runs in `globalSetup`. Inverting its
+sequence comparison made it throw on `artifacts/runs`, so Playwright aborted
+before a single test executed: non-zero exit, no test names, verdict CAUGHT —
+with nothing caught.
+
+> **Prefer the OVER-PERMISSIVE direction when mutating a guard that runs during
+> setup.** A guard that lets something through leaves the suite running, so the
+> tests get a chance to disagree with it. One that refuses everything takes the
+> instrument down with it.
+
+Caught only by the per-mutation declaration (`expectFailing`), which is the check
+that separates "a named test failed" from "the exit code was non-zero" — the
+distinction the three-outcome table exists for, arriving here as a fourth way to
+reach a verdict for the wrong reason.
+
 ### A discriminating property needs a discriminating fixture
 
 > **A test of a DISCRIMINATING property is only real if its fixture would
@@ -475,6 +493,43 @@ own effect is the same error in miniature.
 
 - **Captures and traces are gitignored and stay that way.** They contain live
   session tokens and real customer data. See `docs/WHERE-WE-ARE.md`.
+
+### A scan over `git ls-files` cannot see the work being reviewed
+
+> **A guard whose subject is the INDEX passes at exactly the moment it is needed.**
+> Use `--cached --others --exclude-standard`, so a file being written right now is
+> in scope.
+
+Three reds in one session, 2026-12-02, each looking like a different bug:
+`artifact-deletion-sites.spec.ts` was green over six doc comments it would have
+flagged — because the package holding them was still untracked — and then called
+its own new deletion site a stale allowlist entry. The review happens before the
+commit, so the one tree a guard must see is the dirty one.
+
+`invisible-characters.spec.ts` already had a test named "the ENUMERATION reaches
+untracked files"; the lesson was learned once and not written down where the next
+scan would find it.
+
+### Fail-closed for a SEARCH is fail-open for a PROHIBITION
+
+`stripComments` drops text it cannot classify, and its doc reasons — correctly —
+that losing text "can only lose a match, never invent one", so a scan may miss a
+finding but cannot manufacture a false one. True for both its callers, which hunt
+FOR something.
+
+Reused in a scan that asserts something is ABSENT, that same property inverts. On
+`flaky-evidence-e2e.spec.ts` a `/*` sequence inside a string swallowed a region
+and both real `rmSync` calls vanished — a deletion site silently permitted.
+
+> **Ask which direction a helper's imprecision runs IN YOUR CALLER.** A dropped
+> match is a missing finding when you are searching and a granted exception when
+> you are prohibiting. The helper did not change; the question did.
+
+Caught by the inverse test — "every allowlist entry still matches a real site" —
+and only by that, because **a prohibition cannot notice what it stopped seeing.**
+Every freeze-the-set guard needs that second test, and the fix was the structural
+version of the question: a TypeScript parse, where a comment is not a
+`CallExpression` and neither is a string literal.
 
 ### A rule that refuses everything is as empty as one that accepts everything
 
