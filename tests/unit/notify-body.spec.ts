@@ -102,6 +102,57 @@ function runOf(results: TestResult[], status: RunStatus = RunStatus.Passed): Run
   };
 }
 
+/**
+ * A run of two real cases behind two infrastructure checks.
+ *
+ * Built once and mutated per test, because B37, B38 and B39 are the SAME run
+ * read three ways — all setup passing, one failing, and the setup projects never
+ * recorded — and a fixture assembled separately for each would let the three
+ * drift into testing three different runs.
+ *
+ * `setupProjects` is what the reporter derives from the config's dependency
+ * graph; here it is stated, because this is a test of the RENDERER and deriving
+ * it would make the fixture depend on `playwright.config.ts`.
+ *
+ * The first check's outcome is a PARAMETER rather than something a test mutates
+ * afterwards, because `runOf` computes `run.summary` from the outcomes it is
+ * given: flipping one after the fact left a run whose summary said 4/4 passed
+ * while a result said otherwise — a state no reporter produces, and the first
+ * draft of B38 was asserting against it.
+ */
+function setupRun(setupOutcome: TestOutcome = TestOutcome.Passed): Run {
+  const run = runOf([
+    resultOf({
+      id: 's1',
+      title: 'live-setup › support\\live-setup.ts › the kit has not been modified',
+      project: 'live-setup',
+      file: 'tests/support/live-setup.ts',
+      outcome: setupOutcome,
+      ...(setupOutcome === TestOutcome.Passed
+        ? {}
+        : { error: { message: 'KIT MODIFIED — 12 locked file(s) differ' } }),
+    }),
+    resultOf({
+      id: 's2',
+      title: 'live-setup › support\\live-setup.ts › the live environment is named explicitly',
+      project: 'live-setup',
+      file: 'tests/support/live-setup.ts',
+    }),
+    resultOf({
+      id: 't1',
+      title:
+        'chromium › apps\\ecom\\write.spec.ts › Ecom master create @ecom @write › DEPT-003 Departments: create one record',
+    }),
+    resultOf({
+      id: 't2',
+      title:
+        'chromium › apps\\ecom\\write.spec.ts › Ecom master create @ecom @write › CAT-003 Categories: create one record',
+    }),
+  ]);
+  run.setupProjects = ['live-setup'];
+  return run;
+}
+
 function inputOf(run: Run, overrides: Partial<ReportEmailInput> = {}): ReportEmailInput {
   return {
     run,
@@ -1121,12 +1172,163 @@ test.describe('the report email body @unit', () => {
     // so the three cases get three sentences rather than one hedge.
     const run = runOf([resultOf({ id: 't1', title: 'A › b' })]);
     expect(renderReportEmailHtml(inputOf(run, { reportZipName: 'r.zip' }))).toContain(
-      'attached as <strong>r.zip</strong>',
+      'as <strong>r.zip</strong>',
     );
     expect(
       renderReportEmailHtml(inputOf(run, { reportZipName: 'r.zip', reportZipTooLarge: true })),
     ).toContain('not attached');
     expect(renderReportEmailHtml(inputOf(run))).toContain('No report archive was attached');
+  });
+
+  test('B34: the footer names what IS attached, and says the traces are not', () => {
+    // wrong: "Full Playwright report attached", which is what it said — and that
+    // has been untrue since the notify allowlist, because the report's `data/`
+    // directory holds every attachment a run produced and a trace carries request
+    // headers and a live session token. A reader told "full report" either goes
+    // looking for a trace that is not there, or assumes one is and that emailing
+    // it was fine. Asserted in BOTH renderings, because a plain-text reader gets
+    // a different document and the same claim has to hold in it.
+    const run = runOf([resultOf({ id: 't1', title: 'A › b' })]);
+    for (const body of [
+      renderReportEmailHtml(inputOf(run, { reportZipName: 'r.zip' })),
+      renderReportEmailText(inputOf(run, { reportZipName: 'r.zip' })),
+    ]) {
+      expect(body).toContain('Attached: run summary (results, CSVs, screenshots)');
+      expect(body).toContain(
+        'Traces and the Playwright HTML report stay on the run machine for security.',
+      );
+      expect(body).not.toContain('Full Playwright report');
+    }
+  });
+
+  test('B35: the application and environment are the DISPLAY names, from the target', () => {
+    // wrong: the slug and the key, which is what it was — a mail headed "ecom ·
+    // ecom" says the same word twice and answers neither question. This fixture
+    // discriminates because the labels differ from both the slug and the key in
+    // every character: under the old behaviour none of the four assertions below
+    // could pass, and under a reversed lookup the two would swap.
+    const labelled = runOf([resultOf({ id: 't1', title: 'A › b' })]);
+    labelled.target = describeTarget('ecom', 'https://synergystore.example.test', 'ecom', {
+      applicationName: 'Ecom ERP',
+      environmentLabel: 'dev',
+    });
+    const html = renderReportEmailHtml(
+      inputOf(labelled, {
+        application: 'ecom',
+        environment: 'ecom',
+        baseUrl: 'https://synergystore.example.test',
+      }),
+    );
+    expect(html).toContain('<strong>Ecom ERP</strong>');
+    expect(html).toContain('<strong>dev</strong>');
+    expect(html).toContain('synergystore.example.test');
+    // The ENVIRONMENT IS SAID ONCE: the title line carries the application and the
+    // verdict, and the environment belongs to its own row beside the host that
+    // proves it. `<strong>ecom</strong>` would mean the slug came through.
+    expect(html).not.toContain('<strong>ecom</strong>');
+
+    // THE SILENT CASE (§W): a target with no labels falls back to the slug and the
+    // key rather than rendering a blank or the word "undefined". Same renderer,
+    // same assertions inverted — which is what makes the first half a reading of
+    // the target and not a constant.
+    const bare = renderReportEmailHtml(inputOf(runOf([resultOf({ id: 't1', title: 'A › b' })])));
+    expect(bare).toContain('<strong>ecom</strong>');
+    expect(bare).toContain('<strong>qa</strong>');
+    expect(bare).not.toContain('undefined');
+
+    // And the plain-text rendering says the same thing, since it is a different
+    // document built from the same input.
+    const text = renderReportEmailText(
+      inputOf(labelled, {
+        application: 'ecom',
+        environment: 'ecom',
+        baseUrl: 'https://synergystore.example.test',
+      }),
+    );
+    expect(text).toContain('Application  : Ecom ERP');
+    expect(text).toContain('Environment  : dev · synergystore.example.test');
+  });
+
+  test('B36: the pass rate carries its unit, so it cannot be read as a count', () => {
+    // wrong: a bare "75" in a row of tiles reading Tests 4, Passed 3, Failed 1 —
+    // the nearest thing it could be mistaken for is a number of tests, and 75
+    // beside 4 is the kind of number somebody queries a week later. This fixture
+    // discriminates because the rate (75) differs from every count in the run (4,
+    // 3, 1, 0), so a tile printed without the unit would be a string this
+    // assertion cannot find.
+    const run = runOf([
+      resultOf({ id: 't1', title: 'A › a' }),
+      resultOf({ id: 't2', title: 'A › b' }),
+      resultOf({ id: 't3', title: 'A › c' }),
+      resultOf({ id: 't4', title: 'A › d', outcome: TestOutcome.Failed }),
+    ]);
+    expect(run.summary!.passRate).toBe(75);
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('Pass rate');
+    expect(html).toContain('>75%<');
+  });
+
+  test('B37: infrastructure tests are out of the counts and the module table, and the mail says so', () => {
+    // wrong: counting them. A four-case suite was headed "Tests 6" with
+    // `live-setup` as a module, because the two setup tests are real tests in
+    // run.json. This fixture discriminates because the setup project contributes
+    // 2 of the 6 results and its own module row — under the old behaviour total
+    // would be 6, `modules.length` 2 and the word `live-setup` present.
+    const run = setupRun();
+    expect(run.results).toHaveLength(4);
+    expect(run.summary!.total, 'run.json still counts every test').toBe(4);
+
+    const html = renderReportEmailHtml(inputOf(run));
+    // Two cases, not four.
+    expect(html).toContain('>2<');
+    expect(html).toContain('By module (1)');
+    expect(html).not.toContain('live-setup ›');
+    expect(html).toContain('Every execution (2)');
+    // AND IT SAYS SO, in the place a reader would otherwise have to guess: a count
+    // that excludes something names it, the same rule as the static-assets line.
+    expect(html).toContain('Setup: 2 infrastructure check(s) passed (live-setup)');
+    expect(html).toContain('not counted above');
+    // run.json is untouched — the exclusion is a rendering, not a deletion.
+    expect(run.results.filter((r) => r.project === 'live-setup')).toHaveLength(2);
+    expect(renderReportEmailText(inputOf(run))).toContain('Setup: 2 infrastructure check(s)');
+  });
+
+  test('B38: a FAILING infrastructure check is never hidden', () => {
+    // wrong: excluding it anyway. The exclusion would then be a filter that can
+    // remove a failing row, and the one run where the scaffolding broke would be
+    // the one whose mail said nothing about it. §AC: ambiguity resolves toward
+    // refusal. This is the discriminating half of B37 — same fixture, one
+    // infrastructure outcome flipped, and every assertion comes out the other way.
+    const run = setupRun(TestOutcome.Failed);
+
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('By module (2)');
+    expect(html).toContain('live-setup');
+    expect(html).toContain('Every execution (4)');
+    expect(html).toContain('did NOT pass');
+    expect(html).toContain('the kit has not been modified');
+    expect(html).not.toContain('not counted above');
+    // The counts are the whole run's again: 4 tests, 1 failed.
+    expect(renderReportEmailText(inputOf(run))).toContain('3/4 passed, 1 failed');
+  });
+
+  test('B39: a run that never recorded its setup projects is rendered exactly as before', () => {
+    // wrong: guessing from the project name — treating anything called `live-setup`
+    // or matching /setup/ as infrastructure. Every run.json written before the
+    // reporter derived the list would then be re-interpreted by a renderer, which
+    // is the opposite of the three states. This fixture discriminates because the
+    // results ARE from a project named `live-setup`: under a name-based guess the
+    // counts would drop to 2 and the sentence would appear.
+    const run = setupRun();
+    delete run.setupProjects;
+    const html = renderReportEmailHtml(inputOf(run));
+    expect(html).toContain('By module (2)');
+    expect(html).toContain('Every execution (4)');
+    expect(html).not.toContain('Setup:');
+    // And `[]` is not `undefined`: a run that derived the list and found none says
+    // nothing either, because it has nothing to say about scaffolding.
+    run.setupProjects = [];
+    expect(renderReportEmailHtml(inputOf(run))).not.toContain('Setup:');
   });
 
   test('B13: HTML in a test title is escaped, not rendered', () => {

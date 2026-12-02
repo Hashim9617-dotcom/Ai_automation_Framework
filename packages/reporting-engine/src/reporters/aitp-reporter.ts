@@ -17,6 +17,7 @@ import {
   boundEndpoints,
   countBuckets,
   driftCsv,
+  finalAttemptPerTest,
   summarize,
   splitTraffic,
   summariseRunNetwork,
@@ -160,10 +161,11 @@ export default class AitpReporter implements Reporter {
     };
   }
 
-  onBegin(_config: FullConfig, suite: Suite): void {
+  onBegin(config: FullConfig, suite: Suite): void {
     this.startedAt = Date.now();
     this.run.status = RunStatus.Running;
     this.run.startedAt = new Date().toISOString();
+    this.run.setupProjects = setupProjectsOf(config);
     this.log.info('Run started', { runId: this.run.id, tests: suite.allTests().length });
     void this.emit('run:started', { runId: this.run.id, total: suite.allTests().length });
   }
@@ -728,20 +730,27 @@ export default class AitpReporter implements Reporter {
 }
 
 /**
- * Collapses per-attempt results down to one entry per distinct test id,
- * keeping the highest `retry` — the attempt that actually determined the
- * test's final outcome (Playwright retries in increasing order, and a test
- * that eventually passes after failing is reported as `flaky` only on that
- * last attempt). Exported so the counting rule has direct unit coverage
- * separate from a full reporter run.
+ * WHICH PROJECTS EXIST TO PREPARE THE RUN, read off the dependency graph.
+ *
+ * A project is infrastructure exactly when another project names it — in
+ * `dependencies`, or as its `teardown`. That is the definition Playwright itself
+ * uses to decide what runs before and after the tests, so it cannot disagree with
+ * the config, and renaming `live-setup` cannot leave a list here stale (§AE).
+ *
+ * `teardown` is included because a teardown project is as much not-a-test as a
+ * setup one, and leaving it out would be the denylist shape: the set of things
+ * this is allowed to exclude must be derived, not enumerated hopefully.
+ *
+ * Sorted, because it is written into `run.json` and two runs of the same config
+ * should produce the same bytes.
  */
-export function finalAttemptPerTest(results: TestResult[]): TestResult[] {
-  const byId = new Map<string, TestResult>();
-  for (const result of results) {
-    const existing = byId.get(result.id);
-    if (!existing || result.retry > existing.retry) byId.set(result.id, result);
+export function setupProjectsOf(config: Pick<FullConfig, 'projects'>): string[] {
+  const named = new Set<string>();
+  for (const project of config.projects) {
+    for (const dependency of project.dependencies) named.add(dependency);
+    if (project.teardown) named.add(project.teardown);
   }
-  return [...byId.values()];
+  return [...named].sort();
 }
 
 /**

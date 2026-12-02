@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { TestOutcome, summarize, type TestResult } from '@aitp/shared';
-import { finalAttemptPerTest } from '@aitp/reporting-engine';
+import { TestOutcome, finalAttemptPerTest, summarize, type TestResult } from '@aitp/shared';
 
 /**
  * Regression coverage for a run.json that reported total 63 / failed 36 for a

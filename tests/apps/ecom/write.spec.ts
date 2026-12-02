@@ -215,13 +215,20 @@ test.describe('Ecom master create @ecom @write', () => {
      * that the reason a create was not attempted is on the record.
      */
     if (!verdict.fillable || !code) {
-      test.skip(`${probe.module} create — DEFERRED`, () => {
+      test.skip(`${probe.caseId} ${probe.module} create — DEFERRED`, () => {
         test.info().annotations.push({ type: 'deferred', description: verdict.why });
       });
       continue;
     }
 
-    test(`${probe.module}: create one record with AUTO data`, async ({
+    /**
+     * TITLED WITH THE SHEET'S OWN CASE ID, leading, because that is where
+     * `caseIdOf` reads it from and it is how every read-only Ecom case is titled.
+     *
+     * Without it the Case ID column of the mail was an em dash on exactly the
+     * rows about the one thing in the run that changed a customer's data.
+     */
+    test(`${probe.caseId} ${probe.module}: create one record with AUTO data`, async ({
       page,
       ensureSignedIn,
       network,
@@ -631,6 +638,16 @@ test.describe('Ecom master create @ecom @write', () => {
   }
 });
 
+/**
+ * NO CASE ID ON THESE, and that is the honest answer rather than a gap nobody got
+ * to.
+ *
+ * `PROBE_MODULES.caseId` is each module's CREATE row. A refused-blank-field case
+ * is a different row of the sheet and nobody has read its id off the workbook, so
+ * the Case ID column shows an em dash here. An em dash says "no id recorded"; a
+ * guessed `-004` would say something false about a row a QA would then go and
+ * look at. Prefer the loud gap.
+ */
 test.describe('Ecom master create validation @ecom @write', () => {
   for (const probe of PROBE_MODULES) {
     const spec = loadSpec(probe.entity);

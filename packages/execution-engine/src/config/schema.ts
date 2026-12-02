@@ -24,6 +24,32 @@ export const environmentSchema = z.object({
     'application must be a lower-case slug such as "acme" or "northwind" — it names the ' +
       'directory under config/apps/, so an unresolved ${PLACEHOLDER} or a display name will not do',
   ),
+  /**
+   * WHAT TO CALL THE APPLICATION IN A REPORT — "Ecom ERP", not "ecom".
+   *
+   * A display name, never an identifier: nothing resolves a path or a config
+   * directory from it, which is why `application` above refuses one.
+   *
+   * Optional, and optional here is safe where it would not be for `application`
+   * — the fallback is the slug itself, which is terse but can never name the
+   * wrong system. That is the whole test for whether a field may default: a
+   * missing display name costs a reader politeness, a missing slug would cost
+   * them the truth about which application a report is from.
+   */
+  applicationName: z.string().optional(),
+  /**
+   * WHAT TO CALL THE ENVIRONMENT — "dev", where the key is `ecom`.
+   *
+   * The key is what a run asks for and what the config file is named; it is not
+   * always what the environment IS. `config/env/ecom.json` points at a DEV
+   * system shared with QA and development, and a mail headed "ecom · ecom" says
+   * that twice and answers it never.
+   *
+   * It travels in `RunTarget` beside the resolved URL, from this same file, for
+   * the SEC-2 reason: a label that can be read from somewhere else than the URL
+   * it describes is a label that can disagree with it.
+   */
+  environmentLabel: z.string().optional(),
   baseUrl: z.string().url(),
   apiBaseUrl: z.string().url().optional(),
   /**

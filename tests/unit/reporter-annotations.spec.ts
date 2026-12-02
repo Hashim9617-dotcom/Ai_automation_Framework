@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import type {
-  FullConfig,
   FullResult,
   Suite,
   TestCase as PwTestCase,
   TestResult as PwTestResult,
 } from '@playwright/test/reporter';
 import { AitpReporter, NETWORK_ATTACHMENT } from '@aitp/reporting-engine';
+import { reporterConfig } from '../support/reporter-config';
 import { describeTarget, type Run } from '@aitp/shared';
 
 /**
@@ -71,7 +71,7 @@ async function runJsonFrom(
       outputDir: dir,
       target: describeTarget('ecom', 'https://app.example.test', 'ecom'),
     });
-    reporter.onBegin({} as FullConfig, { allTests: () => [] } as unknown as Suite);
+    reporter.onBegin(reporterConfig(), { allTests: () => [] } as unknown as Suite);
     for (const entry of entries) reporter.onTestEnd(entry.test, entry.result);
     await reporter.onEnd({ status: 'passed' } as FullResult);
     return JSON.parse(readFileSync(path.join(dir, 'run.json'), 'utf8')) as Run;

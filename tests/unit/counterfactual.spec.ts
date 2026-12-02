@@ -298,6 +298,16 @@ const COVERED = [
   // find (§AA), and Q3 is the scope half, because a guard that flags
   // `['--grep', '@write']` is a guard somebody deletes.
   'tests/unit/grep-quoting.spec.ts',
+  // Added 2026-12-02 with MAIL-POLISH 5/n. W2 is the test that earns the file: the
+  // `-003` itself cannot be derived here (the workbook may not live in this repo),
+  // so what IS checked is that each prefix belongs to the module wearing it — and
+  // the fixture only discriminates because the five sheet-derived prefixes differ
+  // from one another, which W2 asserts before it compares anything.
+  'tests/unit/write-case-ids.spec.ts',
+  // Added 2026-12-02 with MAIL-POLISH 5/n. S2 is S1's discriminating half: a
+  // derivation that returned every project name would satisfy S1 forever, and S2 is
+  // the config where the project nobody depends on must NOT come back.
+  'tests/unit/setup-projects.spec.ts',
 ];
 
 /**

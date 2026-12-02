@@ -578,4 +578,53 @@ test.describe('the notification drop @unit', () => {
     expect(ready.reportZipTooLarge).toBe(false);
     expect(ready.bodyHtml).toContain('No report archive was attached');
   });
+
+  test('D15: the SUBJECT counts the same tests the body does, scaffolding excluded', () => {
+    // wrong: the subject from `run.summary` and the tiles from the reader-facing
+    // split, which is what two separately-derived numbers become. This fixture
+    // discriminates because the setup project contributes 2 of the 4 results, so
+    // the two derivations give DIFFERENT answers — 4/4 in the subject over a body
+    // headed "Tests 2" — and each half reads as correct on its own, which is why
+    // nobody reports it.
+    const f = fixture();
+    const run = runOf([
+      resultOf({
+        id: 's1',
+        title: 'live-setup › support\\live-setup.ts › the kit has not been modified',
+        project: 'live-setup',
+      }),
+      resultOf({
+        id: 's2',
+        title: 'live-setup › support\\live-setup.ts › the live environment is named explicitly',
+        project: 'live-setup',
+      }),
+      resultOf({ id: 't1', title: 'Departments › DEPT-003 create one record' }),
+      resultOf({ id: 't2', title: 'Categories › CAT-003 create one record' }),
+    ]);
+    run.setupProjects = ['live-setup'];
+
+    notify(f, { run });
+    const ready = readyIn(f.folder);
+    expect(ready.subject).toContain('2/2 passed');
+    expect(ready.counts.total).toBe(2);
+    expect(ready.bodyHtml).toContain('Every execution (2)');
+    expect(ready.bodyHtml).toContain('Setup: 2 infrastructure check(s) passed');
+
+    // run.json keeps all four — the exclusion is a rendering, and the archived
+    // record is the thing an audit reads.
+    expect(run.results).toHaveLength(4);
+    expect(run.summary!.total).toBe(4);
+
+    // The discriminating half, in the same test because it is the same claim: with
+    // the setup projects NOT recorded, both the subject and the body count four.
+    // Without this, every assertion above is equally satisfied by a renderer that
+    // drops any project called `live-setup`.
+    const g = fixture();
+    const undeclared = runOf(run.results);
+    notify(g, { run: undeclared });
+    const plain = readyIn(g.folder);
+    expect(plain.subject).toContain('4/4 passed');
+    expect(plain.counts.total).toBe(4);
+    expect(plain.bodyHtml).toContain('Every execution (4)');
+  });
 });

@@ -35,6 +35,23 @@ export interface RunTarget {
    * SEC-2 earned this struct for.
    */
   application: string;
+  /**
+   * DISPLAY LABELS, resolved from the same environment file as the URL.
+   *
+   * Both optional, and optional is safe for exactly these two because the
+   * fallback is the key itself — terse, never wrong. The paragraph above
+   * explains why `application` may not be optional, and the difference is the
+   * test: a missing display name costs a reader politeness, a missing slug would
+   * cost them the truth about which system a report is from.
+   *
+   * They are here rather than in the mail renderer's own input because of SEC-2:
+   * a label resolved from a different source than the URL it sits beside is a
+   * label that can disagree with it, and this struct exists to make that
+   * impossible.
+   */
+  applicationName?: string;
+  /** "dev", where `environment` is the key `ecom`. */
+  environmentLabel?: string;
   /** What that key actually resolved to, after interpolation and overrides. */
   baseUrl: string;
   /**
@@ -64,6 +81,15 @@ export function describeTarget(
   environment: string,
   baseUrl: string,
   application: string,
+  /**
+   * The display labels from the SAME resolved environment, when it has any.
+   *
+   * An object rather than two more positional parameters: four strings in a row
+   * of which three are names is a call nobody can read, and a transposed pair
+   * would be a label naming the wrong thing — which is what this struct exists
+   * to prevent.
+   */
+  labels: { applicationName?: string | undefined; environmentLabel?: string | undefined } = {},
 ): RunTarget {
   const resolved = originOf(baseUrl);
   const demo = originOf(demoAppOrigin());
@@ -80,6 +106,11 @@ export function describeTarget(
   return {
     environment,
     application,
+    // OMITTED when absent, never an empty string: `run.json` is archived and
+    // read back, and `""` would be a label somebody declared rather than one
+    // nobody did.
+    ...(labels.applicationName ? { applicationName: labels.applicationName } : {}),
+    ...(labels.environmentLabel ? { environmentLabel: labels.environmentLabel } : {}),
     baseUrl,
     isDemoApp: isLoopback(resolved) && samePort,
   };

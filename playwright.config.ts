@@ -333,7 +333,13 @@ export default defineConfig<AitpProjectOptions>({
         // customer system.
         // `base.application` comes from the SAME resolved config as the name and
         // the URL, which is the pairing rule: all three or none.
-        target: describeTarget(base.name, base.baseUrl, base.application),
+        target: describeTarget(base.name, base.baseUrl, base.application, {
+          // From the SAME resolved environment as the name and the URL. All four
+          // or none: a display label read from anywhere else could disagree with
+          // the URL it sits beside, which is SEC-2's shape.
+          applicationName: base.applicationName,
+          environmentLabel: base.environmentLabel,
+        }),
         // The SAME resolution `use.requestedGrep` below gets, from the one place
         // that can do it correctly — this file in the parent process. It is half
         // of the suite identity the run history compares on, so a `@write` run is

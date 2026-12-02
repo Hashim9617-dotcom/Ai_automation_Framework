@@ -1,7 +1,13 @@
 import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger, Run } from '@aitp/shared';
-import { renderReportEmailHtml, renderReportEmailText, verdictOf, type RunTrigger } from './body';
+import {
+  readerFacingSummary,
+  renderReportEmailHtml,
+  renderReportEmailText,
+  verdictOf,
+  type RunTrigger,
+} from './body';
 import {
   compareRuns,
   describeRunForHistory,
@@ -165,15 +171,15 @@ export interface BuildReadyDropInput {
 }
 
 export function buildReadyDrop(input: BuildReadyDropInput): ReadyDrop {
-  const summary = input.run.summary ?? {
-    total: 0,
-    passed: 0,
-    failed: 0,
-    skipped: 0,
-    flaky: 0,
-    durationMs: 0,
-    passRate: 0,
-  };
+  /**
+   * THE READER'S COUNTS, not `run.summary` — the same numbers the body's tiles
+   * show, from the same function.
+   *
+   * These two were derived separately, and a subject reading `6/6 passed` over a
+   * body headed `Tests 4` is a disagreement nobody reports, because each half
+   * looks right on its own. `run.json` still has every test; this is the mail.
+   */
+  const summary = readerFacingSummary(input.run);
   return {
     schemaVersion: READY_SCHEMA_VERSION,
     runId: input.run.id,

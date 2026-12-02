@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { TestOutcome, type DriftCounts, type Run, type TestResult } from '@aitp/shared';
+import { TestOutcome, finalAttemptPerTest, type DriftCounts, type Run } from '@aitp/shared';
 
 /**
  * ENOUGH OF EACH RUN TO COMPARE THE NEXT ONE AGAINST IT.
@@ -124,11 +124,12 @@ export function runHistoryDir(root: string, application: string): string {
 /**
  * A run's identity-and-verdict record, from the FINAL attempt of each test.
  *
- * `finalAttemptPerTest` is not reachable from here without a circular import, so the
- * collapse is done by the same rule it uses — highest `retry` wins — and that rule is
- * the one thing this and the summary must agree on. A retried test fires once per
- * attempt, so without the collapse a test that failed then passed would appear twice
- * and be both `fixed` and `still failing` in the next comparison.
+ * The collapse is `finalAttemptPerTest`, which is the one rule this and the run
+ * summary must agree on. It used to be restated here in its own loop, because the
+ * function lived in the reporter and was not reachable without a circular import;
+ * it is in `@aitp/shared` now, so the rule exists once. A retried test fires once
+ * per attempt, so without the collapse a test that failed then passed would appear
+ * twice and be both `fixed` and `still failing` in the next comparison.
  */
 export function describeRunForHistory(
   run: Run,
@@ -144,12 +145,8 @@ export function describeRunForHistory(
    */
   requestedGrep: string | undefined,
 ): RunRecord {
-  const byId = new Map<string, TestResult>();
-  for (const result of run.results) {
-    const existing = byId.get(result.id);
-    if (!existing || result.retry > existing.retry) byId.set(result.id, result);
-  }
-  const tags = [...new Set([...byId.values()].flatMap((result) => result.tags))].sort();
+  const final = finalAttemptPerTest(run.results);
+  const tags = [...new Set(final.flatMap((result) => result.tags))].sort();
   return {
     runId: run.id,
     application,
@@ -157,7 +154,7 @@ export function describeRunForHistory(
     ...(requestedGrep === undefined ? {} : { suite: { grep: requestedGrep, tags } }),
     finishedAt: run.finishedAt ?? run.createdAt,
     status: run.status,
-    outcomes: [...byId.values()].map((result) => ({
+    outcomes: final.map((result) => ({
       id: result.id,
       title: result.title,
       outcome: result.outcome,

@@ -350,6 +350,28 @@ export interface Run {
    */
   target?: RunTarget | null;
   /**
+   * The projects that exist to PREPARE this run rather than to test anything.
+   *
+   * `live-setup` signs in, checks kit integrity and asserts the environment was
+   * named explicitly. Its two tests are real tests and belong in this file — they
+   * are the proof the run was allowed to start — but in a mail a manager reads
+   * they are two of six rows in "By module" for a suite with four cases, and the
+   * module they are filed under is the name of a Playwright project.
+   *
+   * DERIVED, never listed (§AE): a project is infrastructure exactly when some
+   * other project names it in `dependencies` or `teardown`. A hand-written list
+   * here could change a verdict by dropping a row, so it may not be hand-written,
+   * and a project renamed in `playwright.config.ts` cannot leave this stale.
+   *
+   * Three states:
+   *   - a list    -> derived from the config this run was invoked with
+   *   - `[]`      -> derived, and no project prepares another
+   *   - absent    -> written before this field existed; nothing is excluded,
+   *                  which is why the renderer reads it as "exclude nothing"
+   *                  rather than guessing from a project name.
+   */
+  setupProjects?: string[];
+  /**
    * What the run's requests did, aggregated across every test that recorded any.
    *
    * ## Why a run-level aggregate rather than per-test attachments alone
@@ -404,6 +426,33 @@ export interface Run {
 
 export function emptySummary(): RunSummary {
   return { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0, durationMs: 0, passRate: 0 };
+}
+
+/**
+ * Collapses per-attempt results down to one entry per distinct test id,
+ * keeping the highest `retry` — the attempt that actually determined the
+ * test's final outcome (Playwright retries in increasing order, and a test
+ * that eventually passes after failing is reported as `flaky` only on that
+ * last attempt). Exported so the counting rule has direct unit coverage
+ * separate from a full reporter run.
+ *
+ * ## Why it lives beside `summarize` rather than in the reporter
+ *
+ * It was in `aitp-reporter.ts`, which no reader-facing renderer can import
+ * without a circular dependency — so `notify/history.ts` restated the rule in
+ * its own loop with a comment saying why, and the mail's own reader-facing
+ * counts would have had to restate it a third time. A rule that both ends of a
+ * pipeline must agree on is a rule that may exist once. Here it is reachable
+ * from everything that needs it, and it depends on nothing but `TestResult`,
+ * which is declared in this file.
+ */
+export function finalAttemptPerTest(results: TestResult[]): TestResult[] {
+  const byId = new Map<string, TestResult>();
+  for (const result of results) {
+    const existing = byId.get(result.id);
+    if (!existing || result.retry > existing.retry) byId.set(result.id, result);
+  }
+  return [...byId.values()];
 }
 
 export function summarize(results: TestResult[]): RunSummary {

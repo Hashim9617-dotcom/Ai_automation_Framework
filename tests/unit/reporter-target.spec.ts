@@ -2,11 +2,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import type { FullConfig, FullResult, Suite } from '@playwright/test/reporter';
+import type { FullResult, Suite } from '@playwright/test/reporter';
 import { describeTarget, type Run, type RunTarget } from '@aitp/shared';
 import { AitpReporter } from '@aitp/reporting-engine';
 import { ambientEnvName, fixtureOnlyRun } from '@aitp/execution-engine';
 import config from '../../playwright.config';
+import { reporterConfig } from '../support/reporter-config';
 
 /**
  * run.json records the label AND the URL it resolved to, together.
@@ -27,7 +28,7 @@ async function runJsonFor(target: RunTarget | undefined): Promise<Run> {
   try {
     const reporter = new AitpReporter({ outputDir: dir, target });
     const suite = { allTests: () => [] } as unknown as Suite;
-    reporter.onBegin({} as FullConfig, suite);
+    reporter.onBegin(reporterConfig(), suite);
     await reporter.onEnd({ status: 'passed' } as FullResult);
     return JSON.parse(readFileSync(path.join(dir, 'run.json'), 'utf8')) as Run;
   } finally {
@@ -78,7 +79,7 @@ test.describe('run.json records where a run went, not only what it was called @u
     const dir = mkdtempSync(path.join(tmpdir(), 'aitp-reporter-target-'));
     try {
       const reporter = new AitpReporter({ outputDir: dir });
-      reporter.onBegin({} as FullConfig, { allTests: () => [] } as unknown as Suite);
+      reporter.onBegin(reporterConfig(), { allTests: () => [] } as unknown as Suite);
       await reporter.onEnd({ status: 'passed' } as FullResult);
       const raw = JSON.parse(readFileSync(path.join(dir, 'run.json'), 'utf8')) as Record<
         string,

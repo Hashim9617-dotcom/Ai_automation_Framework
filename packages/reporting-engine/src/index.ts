@@ -1,6 +1,6 @@
 export {
   default as AitpReporter,
-  finalAttemptPerTest,
+  setupProjectsOf,
   NETWORK_ATTACHMENT,
   SHEET_DRIFT_ATTACHMENT,
   SHEET_DRIFT_CSV,

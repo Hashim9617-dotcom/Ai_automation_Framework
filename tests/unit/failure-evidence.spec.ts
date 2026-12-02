@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import type {
-  FullConfig,
   FullResult,
   Suite,
   TestCase as PwTestCase,
@@ -17,6 +16,7 @@ import {
   evidenceKindOf,
 } from '@aitp/reporting-engine';
 import { describeTarget } from '@aitp/shared';
+import { reporterConfig } from '../support/reporter-config';
 
 /**
  * A FAILED OR FLAKY TEST KEEPS ITS EVIDENCE — even when a later retry passes.
@@ -114,7 +114,7 @@ async function archiveOf(
     outputDir: reportsDir,
     target: describeTarget('ecom', 'https://app.example.test', 'ecom'),
   });
-  reporter.onBegin({} as FullConfig, { allTests: () => [] } as unknown as Suite);
+  reporter.onBegin(reporterConfig(), { allTests: () => [] } as unknown as Suite);
   for (const entry of entries) reporter.onTestEnd(entry.test, entry.result);
   await reporter.onEnd({ status: 'failed' } as FullResult);
 
